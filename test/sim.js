@@ -1,8 +1,28 @@
-// Баланс-симуляция: node test/sim.js — боты проходят кампанию целиком.
+// Баланс-симуляция: node test/sim.js — боты проходят кампанию целиком. ONLY=случайный/шоумен или ONLY=маг берёт часть ботов, части можно запускать одновременно.
 require('../js/data.js'); require('../js/champs.js'); require('../js/logic.js');
 const G = globalThis.G, N = 300;
 const builds = { боец: { str: 4, atk: 3, vit: 3, def: 1 }, ловкач: { atk: 3, agi: 3, str: 3, vit: 2 }, маг: { mag: 5, vit: 3, str: 1, atk: 1 }, шоумен: { cha: 3, str: 3, atk: 3, vit: 3 } };
 
+const ones = () => ({ str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 });
+// ---------- Правила 1.3: быстрая проверка перед кампаниями ----------
+{
+  const ok = (x, t) => { if (!x) throw Error('правило нарушено: ' + t); }, H = (st, type, o) => Object.assign(G.newHero('x', {}, Object.assign(ones(), st), type), o);
+  ok(G.canWield(H({}), 'sword', 1) && !G.canWield(H({ agi: 5 }), 'sword', 2) && G.canWield(H({ agi: 6 }), 'sword', 2), 'порог ловкости у мечей');
+  ok(!G.canWield(H({ str: 10, vit: 9 }), 'axe', 3) && G.canWield(H({ str: 10, vit: 10 }), 'axe', 3), 'топоры: сила и живучесть пополам');
+  ok(!G.canWield(H({}, 'mace', { level: 15 }), 'mace', 4) && G.canWield(H({}, 'mace', { level: 16 }), 'mace', 4), 'запасной уровень');
+  ok(Math.abs(G.power(H({ str: 20 }, 'sword')) - 1.6) < 1e-9 && Math.abs(G.power(H({ str: 20 }, 'mace')) - 2.2) < 1e-9, 'урон от характеристики класса');
+  const p = G.respec(H({ str: 7, cha: 4 }, 'mace', { points: 2 })); ok(p.points === 11 && p.stats.str === 1 && p.stats.cha === 1, 'сброс возвращает все очки');
+  // большое оружие и сет на временных записях, в игру они не попадают
+  const S = Object.keys(G.SETS)[0], items = G.SETS[S].items; G.ARMS.tmpBig = { type: 'sword', tier: 5, name: 'проба', note: '', fx: {}, big: 1, set: 'tmp' }; G.SETS.tmp = { name: 'проба', ar: 1, far: 1, note: '', fx: {}, weapon: 'tmpBig', steps: [[3, { st: 5 }, ''], [6, { dmg: 0.1 }, '']], items };
+  const full = H({}, 'sword', { city: 4, armor: { head: 5, body: 5, arms: 5, legs: 5, shield: 5 }, worn: Object.fromEntries(Object.keys(items).map((k) => [k, 'tmp:5'])) }), one = G.derive(Object.assign({}, full)).maxAr;
+  full.weapon = { type: 'sword', tier: 5, up: 0, el: null, v: 'tmpBig' }; const b = new G.Battle(full, G.makeEnemy(full, 1), G.CITIES[0]);
+  ok(b.f[0].maxAr === one - G.garbVal('shield', 'tmp', 5) && !b.f[0].armor.shield && !b.f[0].worn.shield, 'щит за большим оружием не защищает и не рисуется');
+  ok(full.worn.shield === 'tmp:5' && G.setCount(full, 'tmp') === 6 && b.f[0].tx.dmg === 0.1, 'щит остаётся вещью набора'); ok(b.cost(0, 'normal') > new G.Battle(H({}), G.makeEnemy(full, 1), G.CITIES[0]).cost(0, 'normal'), 'большое оружие тяжелее');
+  ok(!G.partOpen(H({}), 'tmp', 'arms') && G.partOpen(full, 'tmp', 'weapon') && !G.armIds('sword').includes('tmpBig'), 'сет открывается по частям и не лежит на обычной полке');
+  const f = G.makeFar(full, 'tmp'); ok(G.setCount(f, 'tmp') === 6 && new G.Battle(H({}), f, G.CITIES[1]).f[1].tx.dmg === 0.1, 'гость из дальних земель дерётся в полном сете');
+  delete G.ARMS.tmpBig; delete G.SETS.tmp;
+  const k = new G.Battle(H({}), G.makeEnemy(H({}), 1), G.CITIES[0]); k.f[1].pos = 5; k.knock(1, 2); const at = k.f[1].pos; k.knock(1, 2); ok(at === 7 && k.f[1].pos === 7, 'после отброса боец упирается'); for (let i = 0; i < 3; i++) k.endRound(); k.knock(1, 2); ok(k.f[1].pos === 9, 'через два хода его снова можно сдвинуть');
+}
 function smart(b) {
   const i = b.intent, c = (a) => b.can(0, a), f = b.f[0], e = b.f[1], hide = b.has(1, 'sly');
   if (c('ult')) return 'ult';
@@ -28,41 +48,45 @@ function fight(h, e, ai) {
   if (t >= 200) throw Error('бесконечный бой');
   return { b, t };
 }
+// Цены как в лавке: старая вещь идёт в зачёт за 30%
 function shop(h, wt) {
   const m = G.discount(h), S = process.env.SET; // SET=murm|thraex|secutor|retiar: бот одевается у одной школы
   for (let go = true; go;) {
     go = false;
-    for (let t = 7; t > h.weapon.tier; t--) { const p = Math.round(G.weaponPrice(t) * m); if (G.reqLevel(t) <= h.level && p <= h.gold) { h.gold -= p; h.weapon = arm({ type: wt, tier: t, up: 0, el: h.weapon.el }); go = true; break; } }
-    for (const s in G.SLOTS) for (let t = 7; t > h.armor[s]; t--) { const p = Math.round((S ? G.garbPrice : G.armorPrice)(s, t) * m); if (G.reqLevel(t) <= h.level && p <= h.gold) { h.gold -= p; h.armor[s] = t; if (S) h.worn[s] = S + ':' + t; else delete h.worn[s]; go = true; break; } }
+    for (let t = 7; t > h.weapon.tier; t--) { const p = Math.max(0, Math.round(G.weaponPrice(t) * m) - (h.weapon.tr ? 0 : Math.round(G.weaponPrice(h.weapon.tier) * 0.3))); if (G.canWield(h, wt, t) && p <= h.gold) { h.gold -= p; h.weapon = arm({ type: wt, tier: t, up: 0, el: h.weapon.el }); go = true; break; } }
+    for (const s in G.SLOTS) for (let t = 7; t > h.armor[s]; t--) { const P = S ? G.garbPrice : G.armorPrice, p = Math.max(0, Math.round(P(s, t) * m) - (h.armor[s] && !G.TROPHIES[h.worn[s]] ? Math.round(P(s, h.armor[s]) * 0.3) : 0)); if (G.reqLevel(t) <= h.level && p <= h.gold) { h.gold -= p; h.armor[s] = t; if (S) h.worn[s] = S + ':' + t; else delete h.worn[s]; go = true; break; } }
   }
+  // лучшего оружия пока не продают: остаток идёт в заточку и стихию
+  const w = h.weapon, pay = (x) => { const p = Math.round(x * m); return p <= h.gold && ((h.gold -= p), true); };
+  if (w.tier === 7 || !G.canWield(h, wt, w.tier + 1)) { while (w.up < 5 && pay(G.upgradePrice(w))) w.up++; if (!w.el && pay(G.enchantPrice(w))) w.el = G.pick(Object.keys(G.ELEMENTS)); }
 }
 // ARMS=1: бот берёт второе оружие уровня, когда оно есть
 const arm = (w) => { const l = process.env.ARMS ? G.armIds(w.type, w.tier) : []; if (l.length) w.v = G.pick(l); return w; };
 // TROPHY=1: бот вдобавок скупает все открытые трофеи своего типа, проверка, что они не ломают баланс
 function trophies(h, wt) {
-  for (const id of h.trophies) { const t = G.TROPHIES[id], W = t.slot === 'weapon', p = Math.round(G.trophyPrice(id) * G.discount(h)); if (G.reqLevel(t.tier) > h.level || p > h.gold || (W ? t.type !== wt || t.tier < h.weapon.tier || h.weapon.tr === id : t.tier < h.armor[t.slot] || h.worn[t.slot] === id)) continue; h.gold -= p; if (W) h.weapon = { type: wt, tier: t.tier, up: 0, el: t.el || null, tr: id }; else { h.armor[t.slot] = t.tier; h.worn[t.slot] = id; } }
+  for (const id of h.trophies) { const t = G.TROPHIES[id], W = t.slot === 'weapon', p = Math.round(G.trophyPrice(id) * G.discount(h)); if (!(W ? G.canWield(h, t.type, t.tier) : G.reqLevel(t.tier) <= h.level) || p > h.gold || (W ? t.type !== wt || t.tier < h.weapon.tier || h.weapon.tr === id : t.tier < h.armor[t.slot] || h.worn[t.slot] === id)) continue; h.gold -= p; if (W) h.weapon = { type: wt, tier: t.tier, up: 0, el: t.el || null, tr: id }; else { h.armor[t.slot] = t.tier; h.worn[t.slot] = id; } }
 }
 function spend(h, b) {
   const sum = Object.values(b).reduce((a, x) => a + x, 0);
   while (h.points > 0) { let k = Object.keys(b).sort((x, y) => h.stats[x] / b[x] - h.stats[y] / b[y])[0]; h.stats[k]++; h.points--; }
 }
 for (const [ainame, ai] of [['умный', smart], ['случайный', dumb]]) for (const bn in builds) {
+  if (process.env.ONLY && !(ainame + '/' + bn).includes(process.env.ONLY)) continue;
   const res = G.CITIES.map(() => ({ w: 0, n: 0, cw: 0, cn: 0, sw: 0, sn: 0, t: 0, lv: 0, gold: 0 })); let done = 0;
   for (let i = 0; i < N; i++) {
-    const h = G.newHero('x', {}, { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 }); h.points = 10;
-    const wt = G.pick(Object.keys(G.WEAPONS)); let tries = 0;
+    const wt = G.pick(Object.keys(G.WEAPONS)), h = G.newHero('x', {}, ones(), wt); h.points = 10; let tries = 0, row = 0; // row: поражений подряд, после трёх бот, как и игрок, берёт лёгкий бой
     while (h.city < 6 && tries++ < 150) {
       spend(h, builds[bn]);
       if (bn === 'маг') h.spells = ['fireball', 'heal', 'ice', 'bolt'].filter((s) => h.level >= G.SPELLS[s][4]);
       shop(h, wt); if (process.env.TROPHY) trophies(h, wt); h.potions = 2;
       const st = G.stage(h), ch = st === 'champ', sm = st === 'semi', R = res[h.city];
-      const e = ch ? G.makeChampion(h.city) : sm ? G.makeSemi(h.city) : G.makeEnemy(h, 1), { b, t } = fight(h, e, ai), won = b.over === 'win';
+      const e = ch ? G.makeChampion(h.city) : sm ? G.makeSemi(h.city) : G.makeEnemy(h, row >= 3 ? 0 : 1), { b, t } = fight(h, e, ai), won = b.over === 'win'; row = won ? 0 : row + 1;
       if (ch) { R.cn++; R.cw += won; R.lv += h.level; } else if (sm) { R.sn++; R.sw += won; } else { R.n++; R.w += won; R.t += t; }
       if (won) {
         const r = G.rewards(h, e, b.crowd, false); h.gold += r.gold; G.addXp(h, r.xp);
         if (ch || sm) G.unlock(h, h.city, ch ? 'champ' : 'semi');
         if (sm) h.wins = G.WINS_NEEDED; else if (ch) { h.city++; h.wins = 0; const free = Object.keys(G.RELICS).filter((x) => !h.relics.includes(x)); h.relics.push(G.pick(free)); } else h.wins++;
-      } else { h.gold = Math.round(h.gold * 0.85); G.addXp(h, Math.round(e.xp * 0.25)); }
+      } else { const d = G.defeat(h, e); h.gold += d.pay - d.fee; G.addXp(h, d.xp); }
     }
     if (h.city >= 6) done++;
   }
