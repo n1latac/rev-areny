@@ -13,11 +13,12 @@
   G.armorVal = (slot, t) => (t ? Math.round(G.SLOTS[slot][1] * (0.1 + 0.9 * t)) : 0);
   G.reqLevel = (t) => (t <= 1 ? 1 : (t - 1) * 3 + 1);
   // Вещь школы «thraex:5»: разбор, броня и цена. Числа брони школа меняет только герою, у врагов это облик
-  G.garb = (id) => { const [s, t] = typeof id === 'string' ? id.split(':') : []; return t && G.SCHOOLS[s] ? { s, t: +t } : null; };
-  G.garbVal = (slot, s, t) => Math.round(G.armorVal(slot, t) * G.SCHOOLS[s].ar);
+  G.garb = (id) => { const [s, t] = typeof id === 'string' ? id.split(':') : []; return t && G.SETS[s] ? { s, t: +t } : null; };
+  G.garbVal = (slot, s, t) => Math.round(G.armorVal(slot, t) * G.SETS[s].ar);
   G.garbPrice = (slot, t) => Math.round(G.armorPrice(slot, t) * 1.15);
   G.topTier = (level) => clamp(Math.floor((level - 1) / 3) + 1, 1, 7);
-  G.setCount = (f, s) => Object.values(f.worn || {}).filter((id) => (G.garb(id) || {}).s === s).length;
+  G.setCount = (f, s) => { const w = f.weapon || {}, own = G.SETS[s].weapon; return Object.values(f.worn || {}).filter((id) => (G.garb(id) || {}).s === s).length + (own && (w.tr === own || w.v === own) ? 1 : 0); };
+  G.setSteps = (f, s) => { const n = G.setCount(f, s); return G.SETS[s].steps.filter((x) => n >= x[0]); }; // достигнутые ступени набора
   const foe = (f) => f.champ || f.semi || f.diff != null;
   G.discount = (h) => 1 - Math.min(0.25, h.stats.cha * 0.01);
   G.weaponPrice = (t) => 40 + 110 * t;
@@ -34,9 +35,9 @@
   // Свойства действуют только на героя: у боссов те же вещи уже учтены в характеристиках
   G.fxOf = (f) => {
     const o = { st: 0, mp: 0, ar: 0, hp: 0, dmg: 0, crit: 0, acc: 0, dodge: 0, bleed: 0, cheer: 0 }; if (foe(f)) return o; const add = (fx) => { for (const k in fx) o[k] += fx[k]; };
-    for (const id of Object.values(f.worn || {}).concat((f.weapon && f.weapon.tr) || [])) { const g = G.garb(id); add(g ? G.SCHOOLS[g.s].fx : (G.TROPHIES[id] || {}).fx); }
+    for (const id of Object.values(f.worn || {}).concat((f.weapon && f.weapon.tr) || [])) { const g = G.garb(id); add(g ? G.SETS[g.s].fx : (G.TROPHIES[id] || {}).fx); }
     const v = f.weapon && !f.weapon.tr && G.ARMS[f.weapon.v]; if (v) add(v.fx);
-    for (const s in G.SCHOOLS) if (G.setCount(f, s) >= G.SET_NEED) add(G.SCHOOLS[s].set);
+    for (const s in G.SETS) for (const x of G.setSteps(f, s)) add(x[1]);
     return o;
   };
   G.armIds = (type, tier) => Object.keys(G.ARMS).filter((k) => G.ARMS[k].type === type && (tier == null || G.ARMS[k].tier === tier));
@@ -85,7 +86,7 @@
   // Школа по оружию: облик шлема, повязки и щита, на правила не влияет
   const dress = (e) => { // ретиарий дерётся без шлема; двое из трёх бойцов школы выходят в её доспехах, броня в цифрах прежняя
     const s = e.look.gl; e.worn = s === 'retiar' ? { head: 0 } : {};
-    if (G.SCHOOLS[s] && chance(67)) for (const k in e.armor) if (e.armor[k]) e.worn[k] = s + ':' + e.armor[k];
+    if (G.SETS[s] && chance(67)) for (const k in G.SETS[s].items) if (e.armor[k]) e.worn[k] = s + ':' + e.armor[k];
     return e;
   };
   const SCHOOL = { sword: ['murm', 'thraex', 'secutor'], axe: ['provoc', 'thraex'], mace: ['murm', 'secutor'], spear: ['hoplo', 'retiar'] };

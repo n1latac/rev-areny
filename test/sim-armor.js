@@ -18,10 +18,10 @@ const best = (city, t, slot) => Object.keys(G.TROPHIES).filter((k) => { const x 
 function wear(kit, city, t) {
   const h = { armor: Object.fromEntries(SL.map((s) => [s, t])), worn: {} }, [s, mode] = kit.split('+'), tro = {}; for (const k of SL) { const id = best(city, t, k); if (id) tro[k] = id; }
   const free = mode === 'трофеи' ? Object.keys(tro).slice(0, s === 'обычная' ? 5 : 2) : [];
-  for (const k of SL) if (free.includes(k)) { h.worn[k] = tro[k]; h.armor[k] = G.TROPHIES[tro[k]].tier; } else if (G.SCHOOLS[s]) h.worn[k] = s + ':' + t;
+  for (const k of SL) if (free.includes(k)) { h.worn[k] = tro[k]; h.armor[k] = G.TROPHIES[tro[k]].tier; } else if (G.SETS[s]) h.worn[k] = s + ':' + t;
   return h;
 }
-const kits = ['обычная', 'обычная+трофеи', ...Object.keys(G.SCHOOLS), ...Object.keys(G.SCHOOLS).map((s) => s + '+трофеи')];
+const kits = ['обычная', 'обычная+трофеи', ...Object.keys(G.SETS), ...Object.keys(G.SETS).map((s) => s + '+трофеи')];
 
 const hero = (b, bn, L, i, k) => {
   const h = G.newHero('x', {}, { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 }), city = Math.min(5, Math.floor(L / 4)), t = G.topTier(L); h.level = L; h.city = city; h.potions = 1; let p = 10 + (L - 1) * 4;
@@ -39,6 +39,6 @@ if (!isMainThread) {
   const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length, f = (d) => ((d >= 0 ? '+' : '') + d.toFixed(1)).padEnd(8), all = res.flatMap((r) => r[1]), d = (c, k) => c.row[k] - c.row['обычная'], top = {};
   console.log(`Доля побед против обычной брони, ${N} боёв на клетку, погрешность клетки ±${(98 / Math.sqrt(N)).toFixed(1)}\n${'набор'.padEnd(18)}всего   ${res.map((r) => r[0].padEnd(8)).join('')}${LV.map((l) => ('ур.' + l).padEnd(8)).join('')}${FOES.map((x) => x.padEnd(8)).join('')}`);
   for (const k of kits) console.log(k.padEnd(18) + f(avg(all.map((c) => d(c, k)))) + res.map((r) => f(avg(r[1].map((c) => d(c, k))))).join('') + LV.map((l) => f(avg(all.filter((c) => c.L === l).map((c) => d(c, k))))).join('') + FOES.map((x) => f(avg(all.filter((c) => c.foe === x).map((c) => d(c, k))))).join(''));
-  for (const c of all) { const b = Object.keys(G.SCHOOLS).sort((x, y) => c.row[y] - c.row[x])[0]; top[b] = (top[b] || 0) + 1; }
+  for (const c of all) { const b = Object.keys(G.SETS).sort((x, y) => c.row[y] - c.row[x])[0]; top[b] = (top[b] || 0) + 1; }
   console.log(`Обычная броня: ${avg(all.map((c) => c.row['обычная'])).toFixed(0)}% побед. Лучшая школа по ${all.length} положениям:`, JSON.stringify(top));
 });
