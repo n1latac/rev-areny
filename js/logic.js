@@ -18,9 +18,9 @@
   G.upgradePrice = (w) => Math.round((40 + 45 * w.tier) * (1 + (w.up || 0) * 0.5));
   G.enchantPrice = (w) => 150 + 70 * w.tier;
   G.xpNeed = (l) => 50 + l * 25;
-  G.weaponName = (w) => (w.tr ? G.TROPHIES[w.tr].name : G.WEAPONS[w.type].names[w.tier]) + (w.up ? ' +' + w.up : '');
+  G.weaponName = (w) => (w.tr ? G.TROPHIES[w.tr].name : G.ARMS[w.v] ? G.ARMS[w.v].name : G.WEAPONS[w.type].names[w.tier]) + (w.up ? ' +' + w.up : '');
 
-  // Трофеи: hero.trophies открытые, hero.bought купленные, hero.worn {слот: трофей}, hero.weapon.tr трофейное оружие
+  // Трофеи: hero.trophies открытые, hero.bought купленные, hero.worn {слот: трофей}, hero.weapon.tr трофейное оружие, hero.weapon.v второе оружие уровня из G.ARMS
   G.trophyIds = (city, from) => Object.keys(G.TROPHIES).filter((k) => G.TROPHIES[k].city === city && (!from || G.TROPHIES[k].from === from));
   G.trophyFoe = (id) => { const t = G.TROPHIES[id]; return (t.from === 'semi' ? G.SEMIS : G.CHAMPS)[t.city].name; };
   G.trophyPrice = (id) => { const t = G.TROPHIES[id]; return Math.round((t.slot === 'weapon' ? G.weaponPrice(t.tier) : G.armorPrice(t.slot, t.tier)) * 1.25); };
@@ -28,8 +28,10 @@
   G.fxOf = (f) => {
     const o = { st: 0, mp: 0, ar: 0, hp: 0, dmg: 0, crit: 0, acc: 0, dodge: 0, bleed: 0, cheer: 0 }; if (f.champ || f.semi || f.diff != null) return o;
     for (const id of Object.values(f.worn || {}).concat((f.weapon && f.weapon.tr) || [])) for (const k in (G.TROPHIES[id] || {}).fx) o[k] += G.TROPHIES[id].fx[k];
+    const v = f.weapon && !f.weapon.tr && G.ARMS[f.weapon.v]; if (v) for (const k in v.fx) o[k] += v.fx[k];
     return o;
   };
+  G.armIds = (type, tier) => Object.keys(G.ARMS).filter((k) => G.ARMS[k].type === type && (tier == null || G.ARMS[k].tier === tier));
   G.unlock = (h, city, from) => { const n = G.trophyIds(city, from).filter((k) => !h.trophies.includes(k)); h.trophies.push(...n); return n; };
   // Старые сохранения: трофеи пройденных городов открыты, полубоссов там уже не встретить
   G.migrateTrophies = (h) => {
@@ -85,6 +87,7 @@
     const relics = [];
     if (diff && hero.city + diff > 1) relics.push(pick(Object.keys(G.TRAITS)));
     const w = { type: pick(Object.keys(G.WEAPONS)), tier: clamp(top - (diff === 2 ? 0 : 1), 0, 7), up: 0, el: diff === 2 && level > 6 ? pick(Object.keys(G.ELEMENTS)) : null };
+    const alt = G.armIds(w.type, w.tier); if (alt.length && chance(50)) w.v = pick(alt); // только вид: свойства считаются у героя
     const rich = [0.75, 1, 1.5][diff];
     return G.derive(bareHead({
       name: pick(G.NAMES) + ' ' + pick(G.NICKS), level, diff, stats: spread(level, build), weapon: w, armor, relics,

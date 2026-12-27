@@ -7,7 +7,7 @@
 <script>
 // Режимы: ?v=sword|axe|mace|spear|el|shield|icons|fx|trail|perf ; &t=мс замораживает время
 const q = new URLSearchParams(location.search), v = q.get('v') || 'sword', out = document.getElementById('out');
-document.querySelector('nav').innerHTML = ['sword', 'axe', 'mace', 'spear', 'el', 'shield', 'icons', 'fx', 'trail', 'perf'].map((k) => `<a href="?v=${k}">${k}</a>`).join('');
+document.querySelector('nav').innerHTML = ['sword', 'axe', 'mace', 'spear', 'el', 'shield', 'icons', 'arms', 'fx', 'trail', 'perf'].map((k) => `<a href="?v=${k}">${k}</a>`).join('');
 G.rnd = G.rnd || ((a, b) => a + Math.random() * (b - a));
 let c, S = Math.min(2, devicePixelRatio || 1), t0 = performance.now(), parts = [];
 const mk = (w, h) => { const cv = document.createElement('canvas'); cv.width = w * S; cv.height = h * S; cv.style.width = w + 'px'; cv.style.height = h + 'px'; out.append(cv); c = cv.getContext('2d'); c.setTransform(S, 0, 0, S, 0, 0); return cv; };
@@ -15,6 +15,7 @@ const at = (x, y, s, fn, r = 0) => { c.save(); c.translate(x, y); c.rotate(r); c
 const bg = (w, h, col = '#b99b6c') => { c.fillStyle = col; c.fillRect(0, 0, w, h); };
 const V = {
   weapons: (t) => { bg(1280, 760); for (let i = 0; i < 8; i++) { const x = 130 + (i % 2) * 640, y = 95 + (i >> 1) * 185; at(x, y, 2, () => G.drawWeapon(c, { type: v, tier: i }, t)); label(i + ' ' + G.WEAPONS[v].names[i], x - 100, y - 70); } },
+  arms: (t) => { bg(1280, 760); Object.keys(G.ARMS).forEach((v, i) => { const A = G.ARMS[v], x = 130 + (i % 4) * 315, y = 95 + (i >> 2) * 185; at(x, y, 1.1, () => G.drawWeapon(c, { type: A.type, tier: A.tier, v, el: q.get('el') }, t), -0.35); label(A.tier + ' ' + A.name, x - 90, y - 80); }); },
   el: (t) => { bg(1280, 760, '#6d5a58'); ['sword', 'axe', 'mace', 'spear'].forEach((ty, r) => ['fire', 'frost', 'poison'].forEach((el, k) => at(90 + k * 425, 150 + r * 185, 1.7, () => G.drawWeapon(c, { type: ty, tier: [5, 4, 3, 2][r], el }, t), -0.35))); },
   shield: (t) => { bg(1280, 760); for (let i = 1; i < 8; i++) { const x = 160 + ((i - 1) % 4) * 310, y = 180 + (i > 4) * 370; at(x, y, 2.6, () => G.drawShield(c, i, t)); label(i + ' ' + G.SLOTS.shield[2][i], x - 60, y + 178); } },
   fx: (t) => { bg(1280, 760, '#a5825a'); const old = G.GROUND, dt = 16;
@@ -24,7 +25,7 @@ const V = {
     c.save(); c.translate(0, 120); G.drawZoneMark(c, 160, G.CITIES[3], t); G.drawZoneMark(c, 340, G.CITIES[4], t); G.drawStun(c, 520, 480, t); c.beginPath(); c.rect(700, 260, 560, 340); c.clip(); c.fillStyle = '#4a4668'; c.fillRect(700, 260, 560, 340); G.drawBolt(c, 860, 0.9); G.drawBolt(c, 1100, 0.4); c.restore(); },
   trail: (t) => { bg(1280, 760, '#8a6d55'); ['normal', 'power', 'jump', 'ult'].forEach((a, r) => [null, 'fire', 'frost', 'poison'].forEach((el, k) => { c.save(); c.translate(130 + k * 310, 30 + r * 185); c.scale(0.62, 0.62); c.translate(0, -G.GROUND + 200); G.drawTrail(c, 0, 1, q.has('k') ? +q.get('k') : 1 - (t / 700 % 1), { type: 'sword', el }, a); c.restore(); })); [['sword', null], ['spear', 'fire'], ['spear', 'frost']].forEach(([type, el], i) => { c.save(); c.translate(40 + i * 420, 560 - G.GROUND + 290); G.drawTrail(c, 0, 1, q.has('k') ? +q.get('k') : 1 - (t / 700 % 1), { type, el }, 'quick'); c.restore(); }); },
 };
-if (v === 'icons') { out.innerHTML = '<div id="icons"></div>'; for (const ty in G.WEAPONS) G.WEAPONS[ty].names.forEach((n, i) => { const d = document.createElement('div'), cv = document.createElement('canvas'); cv.width = 150; cv.height = 104; d.append(cv, n); document.getElementById('icons').append(d); G.iconWeapon(cv, { type: ty, tier: i }); }); }
+if (v === 'icons') { out.innerHTML = '<div id="icons"></div>'; for (const ty in G.WEAPONS) G.WEAPONS[ty].names.forEach((n, i) => { const d = document.createElement('div'), cv = document.createElement('canvas'); cv.width = 150; cv.height = 104; d.append(cv, n); document.getElementById('icons').append(d); G.iconWeapon(cv, { type: ty, tier: i }); }); for (const v in G.ARMS) { const d = document.createElement('div'), cv = document.createElement('canvas'); cv.width = 150; cv.height = 104; d.append(cv, G.ARMS[v].name); document.getElementById('icons').append(d); G.iconWeapon(cv, { type: G.ARMS[v].type, tier: G.ARMS[v].tier, v }); } }
 else if (v === 'perf') { mk(1280, 720); const kinds = ['blood', 'spark', 'dust', 'fire', 'frost', 'poison', 'heal', 'gold'], ps = Array.from({ length: 100 }, (_, i) => ({ x: 100 + Math.random() * 1000, y: 100 + Math.random() * 400, vx: 0.2, vy: 0.1, r: 6, col: '#ff8a2a', kind: kinds[i % 8], t: 300, life: 900 }));
   const IMG = document.createElement('canvas'); IMG.width = 300; IMG.height = 130; IMG.getContext('2d').fillRect(0, 0, 200, 90);
   const run = (fn, n = 300) => { out.innerHTML = ''; mk(1280, 720); fn(0); c.save(); const a = performance.now(); for (let i = 0; i < n; i++) fn(i * 16); c.restore(); c.getImageData(0, 0, 1, 1); return ((performance.now() - a) / n).toFixed(2); };

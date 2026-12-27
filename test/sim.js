@@ -32,10 +32,12 @@ function shop(h, wt) {
   const m = G.discount(h);
   for (let go = true; go;) {
     go = false;
-    for (let t = 7; t > h.weapon.tier; t--) { const p = Math.round(G.weaponPrice(t) * m); if (G.reqLevel(t) <= h.level && p <= h.gold) { h.gold -= p; h.weapon = { type: wt, tier: t, up: 0, el: h.weapon.el }; go = true; break; } }
+    for (let t = 7; t > h.weapon.tier; t--) { const p = Math.round(G.weaponPrice(t) * m); if (G.reqLevel(t) <= h.level && p <= h.gold) { h.gold -= p; h.weapon = arm({ type: wt, tier: t, up: 0, el: h.weapon.el }); go = true; break; } }
     for (const s in G.SLOTS) for (let t = 7; t > h.armor[s]; t--) { const p = Math.round(G.armorPrice(s, t) * m); if (G.reqLevel(t) <= h.level && p <= h.gold) { h.gold -= p; h.armor[s] = t; delete h.worn[s]; go = true; break; } }
   }
 }
+// ARMS=1: бот берёт второе оружие уровня, когда оно есть
+const arm = (w) => { const l = process.env.ARMS ? G.armIds(w.type, w.tier) : []; if (l.length) w.v = G.pick(l); return w; };
 // TROPHY=1: бот вдобавок скупает все открытые трофеи своего типа, проверка, что они не ломают баланс
 function trophies(h, wt) {
   for (const id of h.trophies) { const t = G.TROPHIES[id], W = t.slot === 'weapon', p = Math.round(G.trophyPrice(id) * G.discount(h)); if (G.reqLevel(t.tier) > h.level || p > h.gold || (W ? t.type !== wt || t.tier < h.weapon.tier || h.weapon.tr === id : t.tier < h.armor[t.slot] || h.worn[t.slot] === id)) continue; h.gold -= p; if (W) h.weapon = { type: wt, tier: t.tier, up: 0, el: t.el || null, tr: id }; else { h.armor[t.slot] = t.tier; h.worn[t.slot] = id; } }

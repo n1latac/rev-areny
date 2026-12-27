@@ -436,6 +436,107 @@
     } },
   };
 
+  // ---------- Второе оружие уровня (G.ARMS) ----------
+  const prongs = (K, x, m, o) => { for (const s of [-1, 1]) { K.form([[x, s * 3, 1], [x + 3, s * 14], [x + 13, s * 21], [x + 30, s * 20], [x + o, s * 17, 1], [x + 31, s * 14.4], [x + 17, s * 13.6], [x + 11, s * 4, 1]], m, { tex: 'steel', lw: 1.8 }); K.line(`M${x + 6} ${s * 14}Q${x + 14} ${s * 18.4} ${x + o - 6} ${s * 17.4}`, m[0], 2.2); K.form(poly([[x + o - 14, s * 19], [x + o - 24, s * 26], [x + o - 21, s * 17]]), m, { lw: 1.3 }); } K.form(sym([[x + 4, 4, 1], [x + 30, 3.2], [x + o - 10, 6.6, 1], [x + o + 13, 0, 1]]), m, { tex: 'steel' }); K.line(`M${x + 8} -.8L${x + o + 8} -.6`, m[0], 2.2); };
+  const spike = (K, x, y, a, l, w, m) => { const u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]]; K.form(poly([[x + n[0] * w, y + n[1] * w], [x + u[0] * l, y + u[1] * l], [x - n[0] * w, y - n[1] * w]].map((p) => p.map(n2))), m, { lw: 1.3 }); };
+  const marble = ['#fffaf0', '#d9d0c4', '#8d8494', '#8a86b8', '#3a3040'];
+  Object.assign(TR, {
+    pugio: { hot: 14, draw(K) { // пугио: листовидный кинжал
+      K.form(sym([[8, 9, 1], [20, 7.6], [40, 11], [54, 8.4], [70, 0, 1]]), R.bronze, { tex: 'hammer', low: 'M8 0L70 0L70 14L8 14Z' }); K.form(sym([[10, 2.6, 1], [44, 2.4], [60, 0, 1]]), R.bronze, { lw: 0.9 }); K.edge('M22 7.8Q40 11.4 54 8.4L68 .8', 1.8); K.nick(33, 9.4, 1.6, R.bronze);
+      K.form([[1, -12, 1], [7, -13], [11, -9], [11, 9], [7, 13], [1, 12, 1]], R.bronze, { tex: 'hammer' }); for (const y of [-8, 0, 8]) K.rivet(6, y, 1.6, R.gold); K.grip(-14, 2, 4.4, R.leather, 'cord'); K.form(ell(-6, 0, 3.4, 6), R.bronze, { lw: 1.3 }); K.form([[-13, -9], [-19, -8], [-21, 0], [-19, 8], [-13, 9], [-11, 0]], R.bronze, { tex: 'hammer' });
+    } },
+    sica: { hot: 14, draw(K) { // сика: излом клинка, чтобы достать за щит
+      const b = [[8, -6, 1], [34, -7.4], [50, -13, 1], [70, -25], [93, -43, 1], [90, -20], [76, -1], [58, 8.4], [34, 8], [8, 6.4, 1]];
+      K.form(b, R.iron, { tex: 'steel', low: [[8, 1], [38, 1], [60, -5], [92, -40], [98, -10], [70, 16], [8, 16]] }); K.edge('M30 7.6Q58 9 75.4 -1.4Q89 -18 92.4 -40', 2.4); K.cut('M14 -2.6L38 -3.4Q58 -8 82 -29', R.iron, 1.4); K.nick(66, 5, 2, R.iron); K.nick(84, -11, 1.6, R.iron);
+      K.form([[2, -12, 1], [8, -14], [12, -8], [12, 9], [8, 14], [2, 12, 1], [4, 0]], R.dark, { tex: 'hammer' }); K.rivet(7.4, 0, 1.8, R.gold); K.grip(-15, 3, 4.6, R.red, 'wrap'); K.form([[-13, -6, 1], [-19, -10], [-27, -8, 1], [-24, 0], [-27, 8, 1], [-19, 9], [-13, 6, 1]], R.dark, { tex: 'hammer' });
+      K.line('M-24 5Q-31 11 -27 19', R.red[4], 3.4); K.line('M-24 5Q-31 11 -27 19', R.red[1], 1.8); K.form([[-29, 18, 1], [-25, 18, 1], [-22, 29], [-28, 26], [-32, 28]], R.red, { lw: 1.2 });
+    } },
+    romph: { hot: 34, draw(K) { // ромфея: клинок с рукоять длиной, чуть загнут вперёд
+      const b = [[28, -6.5, 1], [66, -10], [104, -11], [140, -5], [172, 9], [190, 27, 1], [168, 25], [138, 15.4], [104, 9], [66, 7], [28, 6.5, 1]];
+      K.form(b, R.steel, { tex: 'steel', low: [[28, 0], [70, -1], [108, 0], [142, 7], [188, 27], [160, 40], [28, 24]] });
+      K.edge('M34 6.4Q86 6.6 120 11.4Q160 21 187 26.6', 2.6); K.fill(sp([[40, -4.6, 1], [80, -6.4], [116, -5.4], [146, 1, 1], [116, -1.8], [80, -2.6]]), R.steel[2]); K.line('M42 -2.8Q84 -3.4 116 -2.2Q134 .4 145 2', '#fff', 0.7);
+      for (const x of [52, 64, 76]) K.cut(`M${x} 1.5l5 -3l5 3l-5 3Z`, R.gold, 1); K.nick(97, 8.6, 1.7, R.steel); K.nick(128, 13.2, 2, R.steel);
+      K.form([[20, -12, 1], [27, -15], [33, -9], [30, 0], [34, 10], [27, 16], [20, 12, 1], [23, 0]], R.bronze, { tex: 'hammer' }); K.gem(26.4, 0, 2.6, 3.4, ['#ffc0b0', '#e0243c', '#5a0a20']);
+      K.grip(-52, -20, 5, R.red, 'cord'); K.band(-20, 7, 6.4, R.bronze, { tex: 'hammer' }); K.grip(-12, 20, 5.2, R.red, 'cord'); K.form([[-51, -5, 1], [-58, -10], [-66, -7], [-70, 1, 1], [-65, 8], [-57, 9], [-51, 5, 1]], R.bronze, { tex: 'hammer' }); K.cut('M-57 -6Q-63 0 -57 6', R.bronze, 1.1);
+    } },
+    falx: { hot: 62, draw(K) { // фалькс: серп на длинном древке, режет внутренней кромкой
+      K.shaft(-58, 74, 4.6, R.wood, { bend: 2 });
+      const b = [[58, -8, 1], [86, -15], [116, -15], [141, -1], [153, 24], [150, 50, 1], [139, 32], [122, 16], [100, 9], [78, 8], [58, 8, 1]];
+      K.form(b, R.iron, { tex: 'steel', low: [[58, 1], [90, -3], [118, 0], [138, 16], [149, 42], [140, 56], [100, 26], [58, 20]] });
+      K.edge('M78 7Q103 8 122 15.4Q140 27 149 46', 2.6); K.cut('M66 -5Q92 -11 114 -10.4Q134 -4 145 18', R.iron, 1.4); K.nick(112, 11.6, 2.2, R.iron); K.nick(133, 25, 1.8, R.iron);
+      K.fill(sp([[96, -12], [108, -14], [116, -9], [104, -7]]), 'rgba(170,86,40,.5)');
+      for (const x of [56, 66]) K.band(x, 5, 8.4, R.rust, { tex: 'rust' }); K.rivet(58.5, 0, 1.6, R.iron); K.rivet(68.5, 0, 1.6, R.iron);
+      K.grip(-48, -22, 5.3, R.rag, 'rag'); K.grip(-9, 14, 5.4, R.leather, 'wrap'); K.form([[-56, -6, 1], [-64, -5], [-67, 0], [-64, 5], [-56, 6, 1]], R.rust, { tex: 'rust' });
+      K.form([[-60, 4], [-65, 14], [-61, 24], [-67, 33, 1], [-57, 25], [-55, 12]], R.red, { lw: 1.3 });
+    } },
+    fuscina: { hot: 100, draw(K) {
+      K.shaft(-70, 112, 4.2, R.wood, { bend: 1.5 }); prongs(K, 108, R.bronze, 50); K.fill(sp([[116, 10], [126, 16], [134, 14], [122, 8]]), 'rgba(80,185,155,.55)'); K.line('M112 -14Q122 -19 138 -18', 'rgba(80,185,155,.5)', 2);
+      K.form([[94, -5.4, 1], [104, -8], [113, -6, 1], [113, 6, 1], [104, 8], [94, 5.4, 1]], R.bronze, { tex: 'hammer' }); for (const x of [84, 88.6]) K.line(`M${x} -5.6L${x + 3} 5.6`, R.rag[4], 4), K.line(`M${x} -5.6L${x + 3} 5.6`, R.rag[1], 2.2); K.line('M88 6Q82 15 88 24M91 6Q93 14 98 19', R.rag[4], 3); K.line('M88 6Q82 15 88 24M91 6Q93 14 98 19', R.rag[0], 1.4);
+      K.grip(-14, 14, 5, R.leather, 'wrap'); K.form(sym([[-73, 0, 1], [-66, 5], [-58, 5, 1]]), R.bronze, { lw: 1.5 });
+    } },
+    thresh: { hot: 40, draw(K) { K.shaft(-34, 56, 4.6, R.wood, { bend: 2, wob: 0.9 }); K.grip(-16, 12, 5.4, R.rag, 'rag'); K.band(48, 7, 6.6, R.rust, { tex: 'rust' }); K.line('M55 0a5 5 0 1 1 10 0a5 5 0 1 1 -10 0', R.rust[4], 4.4); K.line('M55 0a5 5 0 1 1 10 0a5 5 0 1 1 -10 0', R.rust[0], 2); }, chain: { x: 62, y: 0, n: 2, step: 8, m: R.rust, head: 'threshHead', at: 27 } },
+    star: { hot: 40, draw(K) { K.shaft(-34, 56, 4.4, R.ebony); for (const x of [18, 32]) K.band(x, 4, 5.8, R.steel); K.form([[44, -5, 1], [52, -8], [60, -6, 1], [66, 0], [60, 6, 1], [52, 8], [44, 5, 1]], R.steel, { tex: 'hammer' }); K.cut('M51 -7L51 7', R.steel, 1.2); K.grip(-18, 12, 5.2, R.red, 'cord'); K.form([[-33, -5, 1], [-40, -7], [-44, 0, 1], [-40, 7], [-33, 5, 1]], R.steel); K.line('M64 0a4 4 0 1 1 8 0a4 4 0 1 1 -8 0', R.steel[4], 4); K.line('M64 0a4 4 0 1 1 8 0a4 4 0 1 1 -8 0', R.steel[1], 2); }, chain: { x: 69, y: 1, n: 6, step: 7.4, m: R.steel, head: 'starHead', at: 14 } },
+    triumph: { hot: 18, draw(K) { // парадный клинок: воронёный дол, лавр у гарды, круглое навершие с камнем
+      K.form(sym([[9, 10, 1], [24, 8.4], [60, 9], [92, 12], [104, 8], [120, 0, 1]]), R.steel, { tex: 'steel', low: 'M9 0L120 0L120 16L9 16Z' }); K.form(sym([[12, 4.4, 1], [64, 3.8], [90, 0, 1]]), R.gold, { lw: 1, tex: 'hammer' }); K.edge('M16 9Q60 9.4 92 12Q106 9 118 .8', 2.2);
+      for (let x = 20; x < 78; x += 9) K.cut(`M${x} 0l6 -3M${x} 0l6 3`, R.gold, 0.9);
+      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) K.form([[6 + i * 1.5, s * (5 + i * 5), 1], [13 + i * 2, s * (6 + i * 5)], [18 + i, s * (11 + i * 5), 1], [9 + i, s * (11 + i * 5)]], R.gold, { lw: 1.1 }); K.form(ell(7, 0, 6, 7), R.gold, { tex: 'hammer' }); K.gem(7, 0, 3, 3.6, ['#ffc0b0', '#e0243c', '#5a0a20']);
+      K.grip(-16, 1, 4.7, R.bone, 'cord'); K.band(-19, 5, 6.4, R.gold); K.form(ell(-26, 0, 9, 9.6), R.gold, { tex: 'hammer', diag: true }); K.cut('M-32 -3Q-26 -8 -20 -3M-32 3Q-26 8 -20 3', R.gold, 1.2); K.gem(-26, 0, 3.4, 3.4, ['#ffc0b0', '#e0243c', '#5a0a20']);
+    } },
+    cleaver: { hot: 44, draw(K) { // тесак: широкий лоб, зазубрины, дыра под крюк
+      K.shaft(-20, 48, 4.8, R.pale); K.form([[40, -9, 1], [104, -12, 1], [109, -7, 1], [107, 12], [110, 33, 1], [96, 37], [70, 36], [47, 31, 1], [44, 12], [38, 7, 1]], R.rust, { tex: 'rust', low: 'M38 18L114 16L114 42L38 42Z' }); K.fill(poly([[48, 27], [109, 28], [109, 32.4], [96, 36], [70, 35], [48, 30.4]]), 'rgba(200,205,212,.75)');
+      K.edge('M49 30.6Q72 36 96 36L108.6 32.6', 2.2); K.nick(63, 34, 3, R.rust); K.nick(88, 36.4, 2.4, R.rust); K.nick(99, 35.6, 1.8, R.rust); K.hole(ell(98, -2, 4, 4), R.rust); K.cut('M52 -5L88 -7', R.rust, 1.4); K.fill(sp([[72, 24], [82, 18], [90, 25], [84, 33], [74, 33]]), 'rgba(140,16,32,.65)'); K.fill(sp([[92, 14], [97, 11], [100, 16], [95, 18]]), 'rgba(140,16,32,.6)');
+      for (const x of [42, 50]) K.rivet(x, -1, 2, R.iron); K.grip(-17, 12, 5.4, R.rag, 'rag');
+    } },
+    beard: { hot: 54, draw(K) { // бородатый топор: нижний рог уходит к рукояти
+      K.shaft(-26, 104, 4.4, R.wood, { bend: -2 }); K.form([[80, -11, 1], [97, -11, 1], [99, 4], [110, 13], [122, 14, 1], [121, 32], [106, 46], [80, 52], [50, 53, 1], [54, 41], [70, 34], [79, 23], [80, 8]], R.steel, { tex: 'steel', low: [[52, 44], [84, 40], [122, 16], [126, 50], [50, 60]] });
+      K.edge('M52 51.6Q82 51.6 105 44.4Q119 32 121 16', 3); K.cut('M85 -6L94 -6M85 -2L95 -2', R.steel, 1.2); K.cut('M88 16Q98 18 98 26Q96 35 84 38Q74 40 72 44M98 26Q106 28 112 22', R.steel, 1.5); K.nick(70, 52, 2, R.steel); K.nick(111, 39, 1.8, R.steel);
+      K.form([[80, -9, 1], [78, -17], [84, -21, 1], [94, -18], [97, -9, 1]], R.steel, { tex: 'steel' }); for (const x of [58, 66]) K.line(`M${x} -6L${x + 5} 6`, R.leather[4], 4.4), K.line(`M${x} -6L${x + 5} 6`, R.leather[0], 2.2); K.grip(-20, 14, 5.2, R.leather, 'wrap'); K.form(ell(-28, 0, 5, 6.6), R.bone, { lw: 1.6 });
+    } },
+    jove: { hot: 56, halo: 'sun', draw(K) { // топор Юпитера: молния вместо обуха, на щеке солнце
+      K.shaft(-24, 108, 4.4, R.blue, { tex: null }); for (let x = 18; x < 70; x += 10) K.line(`M${x} 5L${x + 8} -5`, R.gold[1], 1.8);
+      K.form(poly([[82, -6], [74, -20], [84, -19], [75, -36], [87, -32], [82, -54], [101, -26], [92, -27], [102, -6]]), R.gold, { tex: 'hammer' }); K.line('M89 -9L85 -24L92 -24L86 -42', '#fffbe0', 1.6);
+      K.form([[78, 6, 1], [74, 18], [58, 27, 1], [56, 42], [68, 53, 1], [90, 56], [112, 50], [126, 36, 1], [122, 22, 1], [108, 17], [104, 6, 1]], R.gold, { tex: 'hammer', low: [[56, 38], [90, 42], [124, 28], [130, 60], [54, 64]] }); K.edge('M58 43L68 51.4Q90 55 111 48.4L124 35', 3); K.form(ell(91, 29, 9, 9), R.blue, { lw: 1.4 }); K.cut('M91 22L88 29L93 29L90 36', R.gold, 2);
+      K.form(ell(92, 0, 13, 9), R.gold, { tex: 'hammer' }); K.gem(92, 0, 5, 4.6, ['#e8fbff', '#4aa8f0', '#143a7a']); K.band(70, 6, 6.4, R.gold); K.band(13, 5, 6.4, R.gold); K.form(sym([[104, 5, 1], [112, 6], [124, 0, 1]]), R.gold); K.grip(-18, 12, 5.2, R.red, 'wire'); K.form([[-16, -6, 1], [-23, -10], [-33, 0, 1], [-23, 10], [-16, 6, 1]], R.gold, { tex: 'hammer' });
+    } },
+    column: { hot: 50, draw(K) { // обломок мраморной колонны на жерди
+      K.shaft(-22, 60, 5, R.wood, { wob: 1 }); K.form([[50, -15, 1], [96, -15, 1], [96, 15, 1], [50, 15, 1]], marble, { tex: 'stone' }); for (const y of [-10, -4, 2, 8]) { K.line(`M50 ${y + 1.6}L97 ${y + 1.6}`, marble[2], 2.6); K.line(`M50 ${y + 3.6}L97 ${y + 3.6}`, marble[0], 1.2); }
+      K.form([[92, -17, 1], [99, -20], [106, -24, 1], [121, -24, 1], [118, -12, 1], [123, -5, 1], [117, 3, 1], [121, 13, 1], [116, 24, 1], [106, 24, 1], [99, 20], [92, 17, 1]], marble, { tex: 'stone' }); for (const s of [-1, 1]) { K.line(`M102 ${s * 5}Q112 ${s * 3} 112 ${s * 11}Q110 ${s * 17} 104 ${s * 14}Q102 ${s * 10} 107 ${s * 9.6}`, marble[4], 2.8); K.line(`M102 ${s * 5}Q112 ${s * 3} 112 ${s * 11}Q110 ${s * 17} 104 ${s * 14}Q102 ${s * 10} 107 ${s * 9.6}`, marble[0], 1.1); }
+      K.form([[44, -17, 1], [53, -19, 1], [54, -6, 1], [51, 2, 1], [55, 9, 1], [53, 19, 1], [44, 17, 1]], marble, { tex: 'stone' }); K.cut('M68 -14L74 -4L70 4L78 14M86 -14L83 -6', marble, 1.4); K.fill(sp([[108, 14], [116, 10], [117, 20], [109, 22]]), 'rgba(140,16,32,.55)'); K.fill(sp([[58, 10], [70, 8], [74, 14], [60, 15]]), 'rgba(110,150,70,.45)');
+      for (const x of [60, 82]) { K.line(`M${x} -17L${x + 3} 17`, R.rag[4], 6.4); K.line(`M${x} -17L${x + 3} 17`, R.rag[1], 4); K.line(`M${x - 1} -16L${x + 2} 16`, R.rag[0], 1); } K.grip(-18, 12, 5.6, R.leather, 'wrap'); K.band(34, 6, 7, R.rust, { tex: 'rust' });
+    } },
+    flange: { hot: 58, draw(K) { // пернач: перья-лопасти вокруг стержня
+      K.shaft(-22, 70, 4.4, R.ebony); for (const s of [-1, 1]) { K.form([[64, s * 4, 1], [68, s * 13], [80, s * 25, 1], [87, s * 18], [98, s * 22, 1], [106, s * 11], [110, s * 4, 1]], R.steel, { tex: 'steel' }); K.hole(ell(84, s * 11.4, 2.6, 2.6), R.steel); K.edge(`M70 ${s * 14}L80 ${s * 24}L87 ${s * 17.4}L98 ${s * 21}L105 ${s * 11}`, 1.5); }
+      K.form([[63, -3.4, 1], [78, -8], [90, -5], [102, -7.4], [112, -2, 1], [112, 2, 1], [102, 7.4], [90, 5], [78, 8], [63, 3.4, 1]], R.steel, { tex: 'steel' }); K.line('M66 0L110 0', '#fff', 1.1); K.cut('M66 1.6L110 1.6', R.steel, 1.2);
+      K.form(sym([[108, 6, 1], [115, 7], [126, 0, 1]]), R.bronze, { tex: 'hammer' }); K.form([[54, -6, 1], [60, -9.4], [67, -7, 1], [67, 7, 1], [60, 9.4], [54, 6, 1]], R.bronze, { tex: 'hammer' }); for (const x of [30, 42]) K.band(x, 4, 5.8, R.bronze); K.grip(-18, 12, 5, R.red, 'cord'); K.form(ell(-25, 0, 6, 7), R.bronze, { tex: 'hammer' });
+    } },
+    fork: { hot: 104, draw(K) { // вилы: два рога из развилки, один короче, сено ещё не осыпалось
+      K.shaft(-66, 112, 4, R.pale, { bend: 4, wob: 0.9 }); K.form([[104, -5, 1], [116, -7], [124, -15], [142, -17], [164, -12, 1], [142, -11.4], [129, -8], [124, 0], [128, 8], [138, 11.6], [152, 13, 1], [138, 17.4], [122, 14.6], [114, 7], [104, 5, 1]], R.rust, { tex: 'rust' }); K.line('M120 -11Q132 -15.6 154 -13', R.iron[0], 1.6); K.line('M121 11Q130 14.6 146 13.6', R.iron[1], 1.2);
+      for (const x of [94, 100, 106]) { K.line(`M${x} -6L${x + 4} 6`, R.rag[4], 4.2); K.line(`M${x} -6L${x + 4} 6`, R.rag[1], 2.4); } for (const d of ['M122 2q8 8 4 20', 'M124 -4q12 2 20 10', 'M118 6q0 10 -8 18', 'M126 -9q6 8 18 6']) { K.line(d, '#5a4218', 2.6); K.line(d, '#e8c45a', 1.3); } K.grip(-13, 13, 4.9, R.rag, 'rag');
+    } },
+    boarspear: { hot: 100, draw(K) { // рогатина: лист и два крыла, не пускающие зверя по древку
+      K.shaft(-70, 112, 4.3, R.wood); for (const s of [-1, 1]) K.form([[104, s * 4, 1], [103, s * 12], [94, s * 22, 1], [109, s * 19], [115, s * 10], [116, s * 4, 1]], R.iron, { tex: 'steel' }); K.form(sym([[112, 4, 1], [120, 11], [134, 13.4], [152, 9], [172, 0, 1]]), R.steel, { tex: 'steel', low: 'M112 0L172 0L172 18L112 18Z' }); K.line('M116 0L168 0', '#fff', 1.1); K.edge('M121 10.4Q134 14 151 9L170 .8', 2); K.nick(142, 12, 1.8, R.steel);
+      K.form([[92, -5, 1], [104, -6.6], [115, -5, 1], [115, 5, 1], [104, 6.6], [92, 5, 1]], R.iron, { tex: 'hammer' }); K.rivet(98, 0, 1.7, R.bronze); for (const [x, l] of [[84, 24], [80, 18], [88, 16]]) K.form([[x, 3], [x - 4, l * 0.6], [x - 2, l + 4, 1], [x + 3, l * 0.6], [x + 3, 3]], ['#a5794e', '#6b4128', '#3a2220', '#543455', '#1f0f10'], { lw: 1.2 }); K.band(78, 12, 5.8, R.leather); K.grip(-15, 14, 4.9, R.leather, 'wrap'); K.form(sym([[-76, 0, 1], [-66, 5], [-58, 5, 1]]), R.iron, { lw: 1.5 });
+    } },
+    glaive: { hot: 92, draw(K) { // глефа: длинное изогнутое лезвие с шипом на обухе
+      K.shaft(-72, 100, 4.3, R.ebony); K.form([[94, -6, 1], [112, -11], [120, -21, 1], [125, -11], [146, -9], [166, -2], [180, 12, 1], [162, 13], [140, 13.4], [118, 14], [106, 10], [94, 6, 1]], R.steel, { tex: 'steel', low: [[94, 2], [130, 3], [160, 4], [182, 12], [160, 24], [100, 20]] }); K.edge('M108 10.6Q138 14.6 178 12', 2.6); K.cut('M104 -2Q130 -6 154 -1', R.steel, 1.4); K.fill(ell(116, 1, 2.6, 2.6), R.steel[4]); K.nick(134, 13.4, 1.8, R.steel);
+      K.form([[80, -5.4, 1], [90, -9], [99, -7, 1], [99, 7, 1], [90, 9], [80, 5.4, 1]], R.gold, { tex: 'hammer' }); K.gem(90, 0, 3, 3.6, ['#ffc0b0', '#e0243c', '#5a0a20']); K.form([[76, 4, 1], [84, 4, 1], [82, 18], [88, 30, 1], [78, 26], [72, 34, 1], [73, 18]], R.red, { tex: 'cloth', lw: 1.4 }); K.band(73, 10, 6, R.red, { tex: 'cloth' }); for (const x of [-34, 30, 50]) K.band(x, 4, 5.4, R.gold); K.grip(-15, 14, 4.9, R.red, 'cord'); K.form(sym([[-80, 0, 1], [-70, 6], [-60, 5, 1]]), R.gold, { lw: 1.5 });
+    } },
+    // боевая часть цепа и кистеня: отдельный спрайт, висит на звеньях
+    threshHead: { hot: -30, draw(K) { K.form([[-28, -4, 1], [-10, -6], [14, -7.6], [27, -7], [30, 0], [27, 7], [14, 7.6], [-10, 6], [-28, 4, 1]], R.pale, { tex: 'wood' }); for (const x of [-27, 8, 21]) K.band(x, 5, 7.8, R.rust, { tex: 'rust' }); for (const x of [10.5, 23.5]) for (const y of [-6, 0, 6]) K.rivet(x, y, 1.6, R.iron); } },
+    starHead: { hot: -30, draw(K) { for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 + 0.2; spike(K, Math.cos(a) * 11, Math.sin(a) * 11, a, 15, 4.2, R.steel); } K.form(ell(0, 0, 14.5, 14.5), R.iron, { tex: 'hammer', diag: true }); K.cut('M-14 -3Q0 5 14 -3', R.iron, 1.4); for (const [x, y] of [[-6, -7], [5, -8], [0, 7], [9, 5], [-9, 6]]) spike(K, x, y + 2, -1.2, 8, 3, R.steel); K.fill(sp([[5, 9], [11, 6], [10, 12], [4, 14]]), 'rgba(140,16,32,.6)'); K.glint(4, -8, 5); } },
+  });
+  // Цепь: звенья запечены, висит по тяжести, на замахе её вытягивает вдоль рукояти. swing помнит угол рукояти между кадрами
+  const links = new Map(), swing = new WeakMap();
+  const link = (m, flat) => { const id = m[1] + flat; let cv = links.get(id); if (!cv) links.set(id, cv = layer(80, 48, (k) => { k.scale(4, 4); k.translate(10, 6); for (const [col, w] of [[m[4], 4.2], [m[1], 2.3], [m[0], 0.8]]) { k.strokeStyle = col; k.lineWidth = w; k.beginPath(); k.ellipse(0, w < 1 ? -0.7 : 0, 4.8, flat ? 1.2 : 3.2, 0, 0, 7); k.stroke(); } })); return cv; };
+  function hang(c, w, C, t) {
+    const u = upOf(c), M = c.getTransform(), h = Math.atan2(M.b, M.a), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)); let s = swing.get(w);
+    if (!s) swing.set(w, s = { t, h, k: 0 }); const dt = t - s.t;
+    if (dt > 0) { s.k = dt > 200 ? 0 : Math.max(s.k * Math.exp(-dt / 130), Math.min(1, Math.abs(wrap(h - s.h)) / dt / 0.009)); s.t = t; s.h = h; }
+    const a0 = Math.atan2(-u[1], -u[0]) * (1 - 0.85 * s.k) + Math.sin(t / 430) * 0.1; let x = C.x, y = C.y, a = a0;
+    for (let i = 0; i < C.n; i++) { a = a0 + Math.sin(t / 430 - i * 0.35) * 0.05 * i; const dx = Math.cos(a) * C.step, dy = Math.sin(a) * C.step; c.save(); c.translate(x + dx / 2, y + dy / 2); c.rotate(a); c.drawImage(link(C.m, i % 2), -10, -6, 20, 12); c.restore(); x += dx; y += dy; }
+    c.save(); c.translate(x + Math.cos(a) * C.at, y + Math.sin(a) * C.at); c.rotate(a); G.drawWeapon(c, { type: w.type, tier: w.tier, el: w.el, v: C.head }, t); c.restore();
+  }
+
   // ---------- Запекание ----------
   const BOX = [-76, -62, 296, 132], LV = [1.5, 2.5, 4], cache = new Map(); // BOX: x, y, ширина, высота
   const base1 = {}; // профиль силуэта по предмету
@@ -503,13 +604,14 @@
   }
 
   G.drawWeapon = (c, w, time = 0) => {
-    const s = sprite(w.type, w.tier, w.el || null, level(c), w.tr), u = w.el ? upOf(c) : null;
+    const C = (TR[w.tr || w.v] || 0).chain, el = C ? null : w.el || null, s = sprite(w.type, w.tier, el, level(c), w.tr || w.v), u = el ? upOf(c) : null; // у цепа стихия горит на боевой части
     c.save();
     if (s.halo) { const a = c.globalAlpha; c.globalAlpha = a * (0.62 + 0.24 * Math.sin(time / 210) + 0.08 * Math.sin(time / 67)); blit(c, s.halo, 1, s.hbox); c.globalAlpha = a; }
-    if (w.el) elBack(c, w.el, s.pr.hot, time, u);
+    if (el) elBack(c, el, s.pr.hot, time, u);
     c.imageSmoothingQuality = s.k > 3 ? 'high' : 'medium'; blit(c, s.cv, s.k, s.box);
     if (s.def.live) s.def.live(c, time);
-    if (w.el) elFront(c, w.el, s.pr.hot, time, u);
+    if (C) hang(c, w, C, time);
+    if (el) elFront(c, el, s.pr.hot, time, u);
     else if (s.def.halo === 'abyss') { c.fillStyle = '#ff7a2a'; const v = upOf(c), p = s.pr.hot; c.beginPath(); for (let i = 0; i < 6; i++) { const q = FR(time / 1400 + hs(i)), e = p[Math.floor(hs(i + 2) * p.length)], r = 1.7 * Math.sin(q * PI), x = e[0] + v[0] * q * 30 + Math.sin(time / 260 + i) * 3, y = (e[1] + e[2]) / 2 + v[1] * q * 30; c.moveTo(x + r, y); c.arc(x, y, r, 0, 7); } c.fill(); }
     else if (s.def.halo === 'sun') { const q = FR(time / 2200), p = s.pr.hot, e = p[Math.min(p.length - 1, Math.floor(q * p.length))], r = Math.sin(q * PI) * 11, y = e[1] + 3; c.fillStyle = '#fffbe0'; c.beginPath(); for (let j = 0; j < 8; j++) { const a = j * PI / 4, l = j % 2 ? r * 0.2 : r; c.lineTo(e[0] + Math.cos(a) * l, y + Math.sin(a) * l); } c.fill(); }
     c.restore();
@@ -615,11 +717,22 @@
   };
 
   // ---------- Иконки: предмет вписан в карточку по реальному силуэту ----------
+  const chained = new Map();
+  function chainIcon(cv, w) { // цепь висит, поэтому силуэт снимаем с готового рисунка
+    const S = 640, id = w.v + (w.el || ''); let o = chained.get(id);
+    if (!o) {
+      const t = layer(S, S, (c) => { c.translate(130, 390); c.scale(1.7, 1.7); c.rotate(-0.75); G.drawWeapon(c, Object.assign({}, w), 0); }), s = layer(S / 4, S / 4, (c) => c.drawImage(t, 0, 0, S / 4, S / 4)), d = s.getContext('2d').getImageData(0, 0, S / 4, S / 4).data; let a = S, b = S, e = 0, f = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 40) { const x = (i >> 2) % (S / 4) * 4, y = ((i >> 2) / (S / 4) | 0) * 4; a = Math.min(a, x); e = Math.max(e, x + 4); b = Math.min(b, y); f = Math.max(f, y + 4); }
+      chained.set(id, o = { t, a, b, w: e - a, h: f - b });
+    }
+    const c = cv.getContext('2d'), k = Math.min((cv.width - 24) / o.w, (cv.height - 24) / o.h); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height); c.save(); c.shadowColor = 'rgba(42,27,61,.55)'; c.shadowBlur = 7; c.shadowOffsetX = -4; c.shadowOffsetY = 6; c.imageSmoothingQuality = 'high'; c.drawImage(o.t, o.a, o.b, o.w, o.h, (cv.width - o.w * k) / 2, (cv.height - o.h * k) / 2, o.w * k, o.h * k); c.restore();
+  }
   G.iconWeapon = (cv, w) => {
     if (!cv.dataset.hd) { cv.dataset.hd = '1'; const cw = cv.width, ch = cv.height; cv.style.width = cw + 'px'; cv.style.height = ch + 'px'; cv.width = cw * 2; cv.height = ch * 2; } // двойная плотность для чётких экранов
-    const c = cv.getContext('2d'), W0 = cv.width, H0 = cv.height, pad = 14, pr = sprite(w.type, w.tier, null, LV[2], w.tr).pr.all; let best = null;
+    if ((TR[w.tr || w.v] || 0).chain) return chainIcon(cv, w);
+    const c = cv.getContext('2d'), W0 = cv.width, H0 = cv.height, pad = 14, pr = sprite(w.type, w.tier, null, LV[2], w.tr || w.v).pr.all; let best = null;
     for (let a = 0.3; a < 0.95; a += 0.05) { const cs = Math.cos(-a), sn = Math.sin(-a); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pr) for (const y of [p[1], p[2]]) { const X = p[0] * cs - y * sn, Y = p[0] * sn + y * cs; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y); } const s = Math.min((W0 - pad * 2) / (x1 - x0), (H0 - pad * 2) / (y1 - y0)); if (!best || s > best.s) best = { s, a, x: (x0 + x1) / 2, y: (y0 + y1) / 2 }; }
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W0, H0); c.save(); c.translate(W0 / 2, H0 / 2); c.scale(best.s, best.s); c.translate(-best.x, -best.y); c.rotate(-best.a);
-    c.shadowColor = 'rgba(42,27,61,.55)'; c.shadowBlur = 7; c.shadowOffsetX = -4; c.shadowOffsetY = 6; c.imageSmoothingQuality = 'high'; const s = sprite(w.type, w.tier, w.el || null, LV[2], w.tr); c.drawImage(s.cv, BOX[0], BOX[1], BOX[2], BOX[3]); c.shadowColor = 'transparent'; if (s.def.live) s.def.live(c, 0); c.restore();
+    c.shadowColor = 'rgba(42,27,61,.55)'; c.shadowBlur = 7; c.shadowOffsetX = -4; c.shadowOffsetY = 6; c.imageSmoothingQuality = 'high'; const s = sprite(w.type, w.tier, w.el || null, LV[2], w.tr || w.v); c.drawImage(s.cv, BOX[0], BOX[1], BOX[2], BOX[3]); c.shadowColor = 'transparent'; if (s.def.live) s.def.live(c, 0); c.restore();
   };
 })(globalThis.G);
