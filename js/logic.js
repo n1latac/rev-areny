@@ -12,6 +12,13 @@
   };
   G.armorVal = (slot, t) => (t ? Math.round(G.SLOTS[slot][1] * (0.1 + 0.9 * t)) : 0);
   G.reqLevel = (t) => (t <= 1 ? 1 : (t - 1) * 3 + 1);
+  // Вещь школы «thraex:5»: разбор, броня и цена. Числа брони школа меняет только герою, у врагов это облик
+  G.garb = (id) => { const [s, t] = typeof id === 'string' ? id.split(':') : []; return t && G.SCHOOLS[s] ? { s, t: +t } : null; };
+  G.garbVal = (slot, s, t) => Math.round(G.armorVal(slot, t) * G.SCHOOLS[s].ar);
+  G.garbPrice = (slot, t) => Math.round(G.armorPrice(slot, t) * 1.15);
+  G.topTier = (level) => clamp(Math.floor((level - 1) / 3) + 1, 1, 7);
+  G.setCount = (f, s) => Object.values(f.worn || {}).filter((id) => (G.garb(id) || {}).s === s).length;
+  const foe = (f) => f.champ || f.semi || f.diff != null;
   G.discount = (h) => 1 - Math.min(0.25, h.stats.cha * 0.01);
   G.weaponPrice = (t) => 40 + 110 * t;
   G.armorPrice = (slot, t) => Math.round((25 + 40 * t) * G.SLOTS[slot][1] / 6);
@@ -20,15 +27,16 @@
   G.xpNeed = (l) => 50 + l * 25;
   G.weaponName = (w) => (w.tr ? G.TROPHIES[w.tr].name : G.ARMS[w.v] ? G.ARMS[w.v].name : G.WEAPONS[w.type].names[w.tier]) + (w.up ? ' +' + w.up : '');
 
-  // Трофеи: hero.trophies открытые, hero.bought купленные, hero.worn {слот: трофей}, hero.weapon.tr трофейное оружие, hero.weapon.v второе оружие уровня из G.ARMS
+  // Трофеи: hero.trophies открытые, hero.bought купленные, hero.worn {слот: трофей или вещь школы}, hero.weapon.tr трофейное оружие, hero.weapon.v второе оружие уровня из G.ARMS
   G.trophyIds = (city, from) => Object.keys(G.TROPHIES).filter((k) => G.TROPHIES[k].city === city && (!from || G.TROPHIES[k].from === from));
   G.trophyFoe = (id) => { const t = G.TROPHIES[id]; return (t.from === 'semi' ? G.SEMIS : G.CHAMPS)[t.city].name; };
   G.trophyPrice = (id) => { const t = G.TROPHIES[id]; return Math.round((t.slot === 'weapon' ? G.weaponPrice(t.tier) : G.armorPrice(t.slot, t.tier)) * 1.25); };
   // Свойства действуют только на героя: у боссов те же вещи уже учтены в характеристиках
   G.fxOf = (f) => {
-    const o = { st: 0, mp: 0, ar: 0, hp: 0, dmg: 0, crit: 0, acc: 0, dodge: 0, bleed: 0, cheer: 0 }; if (f.champ || f.semi || f.diff != null) return o;
-    for (const id of Object.values(f.worn || {}).concat((f.weapon && f.weapon.tr) || [])) for (const k in (G.TROPHIES[id] || {}).fx) o[k] += G.TROPHIES[id].fx[k];
-    const v = f.weapon && !f.weapon.tr && G.ARMS[f.weapon.v]; if (v) for (const k in v.fx) o[k] += v.fx[k];
+    const o = { st: 0, mp: 0, ar: 0, hp: 0, dmg: 0, crit: 0, acc: 0, dodge: 0, bleed: 0, cheer: 0 }; if (foe(f)) return o; const add = (fx) => { for (const k in fx) o[k] += fx[k]; };
+    for (const id of Object.values(f.worn || {}).concat((f.weapon && f.weapon.tr) || [])) { const g = G.garb(id); add(g ? G.SCHOOLS[g.s].fx : (G.TROPHIES[id] || {}).fx); }
+    const v = f.weapon && !f.weapon.tr && G.ARMS[f.weapon.v]; if (v) add(v.fx);
+    for (const s in G.SCHOOLS) if (G.setCount(f, s) >= G.SET_NEED) add(G.SCHOOLS[s].set);
     return o;
   };
   G.armIds = (type, tier) => Object.keys(G.ARMS).filter((k) => G.ARMS[k].type === type && (tier == null || G.ARMS[k].tier === tier));
@@ -48,7 +56,7 @@
   G.derive = (f) => {
     const s = f.stats, x = G.fxOf(f);
     f.maxHp = Math.round((40 + s.vit * 12 + f.level * 6) * (f.hpMul || 1) * (1 + x.hp));
-    f.maxAr = Object.keys(G.SLOTS).reduce((a, k) => a + G.armorVal(k, f.armor[k]), 0) + x.ar;
+    f.maxAr = Object.keys(G.SLOTS).reduce((a, k) => { const g = !foe(f) && f.worn && G.garb(f.worn[k]); return a + (g ? G.garbVal(k, g.s, g.t) : G.armorVal(k, f.armor[k])); }, 0) + x.ar;
     f.maxSt = 70 + s.vit * 3 + f.level + x.st;
     f.maxMp = 14 + s.mag * 4 + x.mp;
     return f;
@@ -75,13 +83,17 @@
     { str: 4, vit: 3, atk: 3 }, { atk: 4, agi: 3, str: 3, vit: 2 }, { vit: 4, def: 4, str: 3, atk: 2 }, { mag: 4, vit: 3, atk: 2, str: 2 }, { str: 3, atk: 3, def: 2, vit: 3, agi: 2 },
   ];
   // Школа по оружию: облик шлема, повязки и щита, на правила не влияет
-  const bareHead = (e) => { if (e.look.gl === 'retiar') e.worn = { head: 0 }; return e; }; // ретиарий дерётся без шлема, броня в цифрах прежняя
+  const dress = (e) => { // ретиарий дерётся без шлема; двое из трёх бойцов школы выходят в её доспехах, броня в цифрах прежняя
+    const s = e.look.gl; e.worn = s === 'retiar' ? { head: 0 } : {};
+    if (G.SCHOOLS[s] && chance(67)) for (const k in e.armor) if (e.armor[k]) e.worn[k] = s + ':' + e.armor[k];
+    return e;
+  };
   const SCHOOL = { sword: ['murm', 'thraex', 'secutor'], axe: ['provoc', 'thraex'], mace: ['murm', 'secutor'], spear: ['hoplo', 'retiar'] };
   // diff: 0 лёгкий, 1 равный, 2 опасный
   G.makeEnemy = (hero, diff) => {
     const level = Math.max(1, hero.level + [-1, 0, 1][diff]);
     const build = pick(BUILDS);
-    const top = clamp(Math.floor((level - 1) / 3) + 1, 1, 7);
+    const top = G.topTier(level);
     const armor = {};
     for (const k in G.SLOTS) armor[k] = chance([50, 70, 88][diff]) ? Math.max(0, top - (chance(45) ? 1 : 0)) : 0;
     const relics = [];
@@ -89,7 +101,7 @@
     const w = { type: pick(Object.keys(G.WEAPONS)), tier: clamp(top - (diff === 2 ? 0 : 1), 0, 7), up: 0, el: diff === 2 && level > 6 ? pick(Object.keys(G.ELEMENTS)) : null };
     const alt = G.armIds(w.type, w.tier); if (alt.length && chance(50)) w.v = pick(alt); // только вид: свойства считаются у героя
     const rich = [0.75, 1, 1.5][diff];
-    return G.derive(bareHead({
+    return G.derive(dress({
       name: pick(G.NAMES) + ' ' + pick(G.NICKS), level, diff, stats: spread(level, build), weapon: w, armor, relics,
       hpMul: [0.85, 0.95, 1.05][diff] + hero.city * 0.07,
       spells: build.mag ? (level > 5 ? ['fireball', 'heal'] : ['fireball']) : [], potions: diff === 2 ? 1 : 0,

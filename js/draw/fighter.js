@@ -476,17 +476,91 @@
     },
   };
 
+  // ---------- Броня школ: один рисунок на школу, металл берётся от уровня. Ключ «школа:уровень», как в hero.worn ----------
+  const SETS = {
+    retiar: { // без шлема: налобник с рыбой, сеть узлов на рукаве, голени в обмотках
+      head: { hair: true, ear: true, draw(pl) { met(P('M-30,-13 C-14,-22 12,-29 33,-22 L32,-33 C14,-41 -12,-38 -30,-25Z'), pl, 16, 0, -26, 1.6, () => { line('M-28,-22 C-10,-34 14,-38 31,-30 M-28,-16 C-12,-24 12,-30 31,-25', pl.s, 1.2); }); met(P('M2,-30 C8,-41 21,-41 27,-31 L34,-37 L33,-22 L27,-28 C20,-20 8,-20 2,-30Z'), pl, 12, 16, -31, 1.5, () => { scales(10, -42, 28, -18, 5, pl.s, 0.8); dot(8, -31, 1.6, pl.ln); }); },
+        back(pl) { const w = S.dyn.hx * 14, q = pal('#2f7f86'); form(new Path2D(`M-27,-22 C-40,-18 -47,-4 ${-56 + w},8 L${-46 + w},12 C-38,0 -34,-10 -26,-15Z M-27,-22 C-38,-26 -48,-22 ${-60 + w},-14 L${-54 + w},-6 C-42,-15 -34,-17 -26,-16Z`), q, 2, 1.4); } },
+      fore(pl, far) { if (!far) { bracer(pl, '#2f5f68', () => scales(2, -14, 36, 14, 7, pl.ln, 0.75)); straps([15], '#2f5f68'); return; } manica(pl, -3, 31, 11.8, 8.6, 6); straps([3, 22], '#2f5f68'); }, up(pl, far) { if (far) manica(pl, 4, 38, 12.8, 10, 6); },
+      shin(pl) { form(P('M10,-9.6 C22,-11 34,-9 46,-8 L47,8 C36,10 24,13.6 12,12.4Z'), pal('#d2c19c'), 3, 1.5, () => { const q = pal('#d2c19c'); for (let x = 8; x < 48; x += 6) br(q.d, 1, [[x, 13, x + 5, 1, x + 7, -12]], 0.75); }); met(P('M18,-10.6 L29,-10 L29,11 L18,12.4Z'), pl, 12, 24, 0, 1.4, () => { scales(14, -14, 32, 14, 6, pl.ln, 0.6); }); },
+    },
+    thraex: { // высокий гриф, перья по бокам, высокие поножи с маской
+      head: { draw(pl) { HE.thraex.draw(pl); met(P('M4,-24 C2,-33 10,-41 18,-39 C27,-39 32,-31 29,-23 C24,-18 9,-18 4,-24Z'), pl, 11, 17, -30, 1.3, () => { dot(12, -30, 1.8, pl.ln); dot(22, -30, 1.8, pl.ln); line('M12,-24 Q17,-20 22,-24 M17,-29 v3', pl.s, 1.2); }); }, back(pl) { feather(-20, -36, -2.7, 50, 14, '#3f7f5a'); feather(-14, -44, -2.3, 58, 15, '#e8dcc4'); crest(['#2f6a48', '#6fae7a'], LOW); ridge(pl, 6); } },
+      fore(pl, far) { if (far) bracer(pl, '#2f5a3c', () => line('M9,5 q4,-11 9,-4 t10,-3', pl.s, 1.3)); else { squama(pl, -3, 29, 11.8, 8.8, 5.6); met(P('M26,-9.6 L33,-9.6 L33,9.2 L26,9.4Z'), pl, 10, 30, 0, 1.3); } }, up(pl, far) { if (!far) squama(pl, 4, 38, 13, 10, 5.6); },
+      shin(pl) { greave(pl, () => { line('M16,-6 C24,0 24,4 16,9 M26,-7 C34,-2 34,3 26,9 M36,-7 C43,-2 43,3 36,8', pl.s, 1.4); line('M17,-6 C25,0 25,4 17,9', pl.hi, 0.7); fill('M42,-12 h3.6 v24 h-3.6Z', '#2f6a48'); }, true); }, thigh(pl) { THIGH[4](pl); line('M16,-15 L42,-10', '#2f6a48', 2.4); line('M16,12 L42,8', '#2f6a48', 2.4); },
+    },
+    murm: { // рыбий плавник вместо гребня, решётка, широкие поля
+      head: { shut: true, draw(pl, cr) { nape(pl); bowl(pl, () => scales(-36, -58, 14, -14, 9, pl.s, 0.7)); visor(pl, cr); brim(pl, '#e8c46a'); rivets([[-28, -6], [-14, -14], [2, -19], [18, -21], [34, -20]], pl, 1.7); },
+        back(pl) { const q = pal('#b03a2a'); form(P('M22,-46 C22,-66 10,-86 -10,-96 C-8,-86 -14,-82 -26,-84 C-22,-74 -28,-68 -42,-66 C-36,-58 -40,-50 -54,-44 C-46,-38 -44,-28 -52,-16 L-34,-8 C-34,-32 -16,-50 12,-50Z'), q, 7, 2, () => { br(q.d, 1.6, [[14, -50, 8, -72, -8, -92], [2, -52, -8, -70, -24, -82], [-10, -48, -22, -60, -40, -65], [-20, -40, -34, -46, -51, -44], [-28, -28, -38, -28, -49, -20]], 0.9); br(q.l, 1, [[10, -52, 3, -72, -12, -90], [-2, -52, -13, -69, -28, -80], [-14, -47, -26, -57, -42, -63]], 0.8); }); ridge(pl); } },
+      fore(pl, far) { if (far) bracer(pl, '#7a1f1f'); else { manica(pl, -3, 32, 12.2, 8.8, 6, '#b03a2a'); straps([5, 20], '#5a2018'); } }, up(pl, far) { if (!far) manica(pl, 4, 38, 13.2, 10.6, 6, '#b03a2a'); },
+      shin(pl) { greave(pl, () => { scales(24, -14, 48, 16, 7, pl.ln, 0.5); fill('M20,-13 h3 v28 h-3Z', '#b03a2a'); }); }, thigh() { THIGH[5](); },
+    },
+    secutor: { // гладкое яйцо с двумя глазницами: сети не за что зацепиться; самые толстые пластины
+      head: { shut: true, draw(pl, cr) { nape(pl); form(P('M-24,8 L-14,34 L20,38 L24,12Z'), pal('#5a2a22'), 4, 1.6); met(P('M-35,12 C-46,-22 -32,-58 3,-60 C32,-60 45,-40 42,-10 C41,10 36,24 25,37 C12,39 -2,34 -10,26 C-20,28 -30,24 -35,12Z'), pl, 46, 2, -14, 2, () => { br(pl.hi, 1.8, [[-31, -14, -24, -48, 6, -54]]); br(pl.s, 2, [[-14, 26, -20, -4, -8, -20], [22, -16, 27, 10, 24, 37]]); wear(18, 8, -34, -56, 74, 86, pl.hi, 0.55); wear(12, 5, -34, -56, 74, 86, pl.d, 0.6); });
+          met(P('M-15,-14 C2,-23 24,-27 43,-22 L43.5,-15 C24,-19 4,-15 -9,-7 C-9,8 -5,20 6,33 L-2,34 C-14,22 -18,4 -15,-14Z'), pl, 24, 6, 0, 1.5, () => line('M42,-18.6 C24,-23 4,-19 -12,-10 C-13,8 -8,22 2,33', '#b03a2a', 2.2)); for (const [x, r] of [[8, 7], [32, 5.6]]) { met(new Path2D(`M${x - r},-5 a${r},7 0 1,0 ${r * 2},0 a${r},7 0 1,0 ${-r * 2},0`), pl, 9, x, -5, 1.4); c.fillStyle = '#150b16'; c.beginPath(); c.ellipse(x, -5, r - 2.6, 4.4, 0, 0, 7); c.fill(); peep(cr, [x + 1], -5, 1.6); } for (const [x, y] of [[4, 18], [10, 19], [16, 20], [7, 25], [13, 26], [29, 18], [34, 16], [31, 24]]) dot(x, y, 1.5, pl.ln); rivets([[-27, 6], [-22, 16], [-14, 22]], pl, 1.8); },
+        back(pl) { crest(['#a3162a', '#e0503f'], LOW.map(([x, y]) => [x - 1, y - 9])); met(P('M26,-52 C16,-74 -20,-76 -38,-50 C-46,-36 -46,-18 -42,-2 L-32,-6 C-34,-32 -14,-54 16,-54Z'), pl, 28, -10, -44, 1.8, () => line('M20,-57 C8,-68 -18,-68 -33,-47 C-40,-34 -41,-18 -38,-5', pl.s, 1.6)); } },
+      fore(pl, far) { manica(pl, -4, 33, 13.2, 9.8, 4); rivets([[4, -6], [13, -5], [22, -5], [4, 6], [13, 5], [22, 4]], pl, 1.5); if (far) straps([8], '#3a2620'); }, up(pl, far) { manica(pl, far ? 14 : 3, 38, 14, 11.4, far ? 3 : 4); },
+      shin(pl) { greave(pl, () => { br(pl.hi, 1.8, [[8, -3, 28, -6, 47, -3]]); br(pl.d, 1.8, [[8, 0, 28, -2, 47, 0]]); rivets([[14, 8], [26, 7], [38, 5]], pl, 1.7); }); met(P('M39,-10.4 L47,-10 L47.6,9 L39,10.6Z'), pl, 10, 44, 0, 1.5); }, thigh() { THIGH[4](); },
+    },
+  };
+  // Нагрудники, наплечники и поясные цвета школ
+  const GRIF = 'M-6,-56 C-2,-74 12,-88 32,-86 C48,-84 54,-70 48,-58 C44,-52 36,-54 37,-61 C38,-66 34,-70 28,-68 C20,-64 20,-56 21,-49Z';
+  Object.assign(SETS.retiar, {
+    kilt: '#2f7f86', loin: true,
+    body(pl, K) { // открытая грудь: чешуйчатая перевязь, раковина и сетчатый пояс с грузилами
+      const tl = pal('#2f5f68'), rp = pal('#cdb98a'); if (K.look.fem) strophium(K); c.save(); c.clip(K.tp(2.4));
+      form(P('M4,-92 L34,-92 C28,-54 4,-24 -26,-2 L-44,-18 C-16,-34 4,-58 4,-92Z'), tl, 3, 1.7); met(P('M10,-92 L28,-92 C23,-56 0,-28 -26,-9 L-36,-18 C-12,-34 8,-60 10,-92Z'), pl, 26, 0, -46, 1.3, () => scales(-44, -94, 40, 4, 8, pl.ln, 0.85));
+      form(P('M-44,-25 C-14,-15 16,-15 44,-27 L44,-9 C16,3 -14,3 -44,-7Z'), tl, 3, 1.6, () => { const q = new Path2D(); for (let x = -50; x < 50; x += 8) { q.moveTo(x, -30); q.lineTo(x + 18, 6); q.moveTo(x + 18, -30); q.lineTo(x, 6); } line(q, rp.ln, 2.6); line(q, rp.m, 1.3); }); c.restore();
+      met(P('M7,-34 L1,-37 C-9,-41 -13,-52 -7,-59 C-1,-65 15,-65 21,-59 C27,-52 23,-41 13,-37Z'), pl, 17, 7, -50, 1.7, () => { line('M7,-36 L-7,-53 M7,-36 L-1,-60 M7,-36 L7,-63 M7,-36 L15,-60 M7,-36 L21,-53', pl.s, 1.8); line('M6,-37 L-8,-54 M6,-37 L-2,-61 M6,-37 L6,-64 M6,-37 L14,-61 M6,-37 L20,-54', pl.hi, 0.7); }); rivets([[-18, -9], [-6, -6], [6, -6], [17, -9]], pl, 2.6);
+    },
+    paul(pl, near) { if (near) { form(P('M-17,6 C-20,-10 -8,-19 3,-17 C14,-15 16,-4 13,6 C6,0 -8,0 -17,6Z'), pal('#2f5f68'), 3, 1.6, () => line('M-14,-1 C-6,-6 6,-6 12,-1', '#cdb98a', 1.6)); rivets([[-9, -8], [0, -10], [8, -7]], pl, 1.7); } else fr(0, 0, 0, -1.08, 1.08, () => galerus(true, pl)); },
+  });
+  Object.assign(SETS.thraex, {
+    kilt: '#2f6a48',
+    body(pl, K) { // короткий пекторал с грифоном поверх зелёной стёганки, ремни накрест и фестоны
+      const g = pal('#3b7350'), { N, X } = K; form(K.tp(2), g, 6, 1.8, () => { quilt(-46, -90, 46, 14, 11, g.d, 0.7); fill('M7,-40 C10,-26 8,-14 5,12 L-40,12 L-40,-40Z', g.s, 0.3); });
+      c.save(); c.clip(K.tp(4)); const l = pal('#5a321c'); form(P('M-44,-22 L-30,-34 L30,8 L18,18Z'), l, 2, 1.4); form(P('M44,-24 L32,-36 L-26,8 L-14,18Z'), l, 2, 1.4); met(P('M-4,-13 L2,-19 L10,-13 L2,-6Z'), pl, 9, 3, -13, 1.4, () => dot(3, -13, 2, pl.ln));
+      for (let i = 0; i < 7; i++) form(new Path2D(`M${-31 + i * 10},-46 h9.4 l0.4,14 l-5,5 l-5,-5Z`), pal('#d8c69a'), 2, 1.2, () => fill(new Path2D(`M${-31 + i * 10},-36 h10 v3 h-10Z`), '#2f6a48'));
+      met(P('M-46,-92 L-12,-92 C-6,-70 14,-70 20,-92 L46,-92 L46,-50 C34,-36 18,-40 4,-34 C-12,-40 -32,-36 -46,-48Z'), pl, 42, 2, -60, 1.9, () => { line('M-46,-52 C-32,-41 -12,-45 4,-39 C18,-45 34,-41 46,-55', pl.s, 1.8); line('M-46,-53.4 C-32,-42.4 -12,-46.4 4,-40.4 C18,-46.4 34,-42.4 46,-56.4', pl.hi, 0.8); wear(9, 8, -34, -84, 66, 46, pl.hi, 0.55); }); c.restore();
+      fr(-14, -8, 0, 0.8, 0.8, () => { met(P(GRIF), pl, 22, 22, -68, 2.6, () => { line('M4,-58 C8,-72 20,-80 33,-79 C42,-77 46,-68 43,-60', pl.s, 2.6); dot(34, -73, 3, pl.ln); line('M0,-62 l8,3 M5,-70 l7,4 M13,-77 l5,5', pl.s, 2.4); }); }); line('M-15,-81 C-7,-64 13,-64 19,-81', pl.ln, 5); line('M-15,-81 C-7,-64 13,-64 19,-81', '#2f6a48', 3); rivets([[N + 6, -56], [X - 5, -57]], pl, 2);
+    },
+    paul(pl) { tabs('#2f6a48', pl); met(P('M-21,11 C-26,-10 -11,-23 3,-21 C16,-19 20,-6 17,10 C7,5 -8,5 -21,11Z'), pl, 20, -2, -5, 1.8, () => scales(-28, -26, 24, 16, 8, pl.ln, 0.85)); line('M-20,9 C-8,4 6,4 16,8', pl.ln, 4.4); line('M-20,9 C-8,4 6,4 16,8', pl.hi, 2); },
+  });
+  Object.assign(SETS.murm, {
+    kilt: '#b03a2a',
+    body(pl, K) { // литая кираса: рыба-мормир на алой эмали, волны по подолу
+      const { N, X } = K; met(K.tp(3.8), pl, 46, 2, -40, 1.9, () => {
+        muscles(Object.assign({}, pl, { ln: pl.s }), K, 0.55); fill('M-46,-68 C-16,-60 20,-60 46,-70 L46,-36 C20,-26 -16,-26 -46,-34Z', pl.ln); fill('M-46,-65 C-16,-57 20,-57 46,-67 L46,-39 C20,-29 -16,-29 -46,-37Z', '#a8322a'); br('#6d1a22', 3, [[-44, -40, -10, -30, 44, -41]], 0.8); br('#e0705a', 1.6, [[-40, -62, 0, -55, 42, -64]], 0.8);
+        for (const y of [-14, -4, 6]) { const w = `M-46,${y} q6,-9 11.5,0 t11.5,0 t11.5,0 t11.5,0 t11.5,0 t11.5,0 t11.5,0 t11.5,0`; line(w, pl.s, 2.4); line(new Path2D(w), pl.hi, 0.9, 0.8); } wear(8, 12, -34, -80, 66, 80, pl.hi, 0.5); });
+      met(P('M-21,-46 C-12,-61 8,-62 19,-51 L30,-61 L27,-48 L31,-35 L19,-43 C9,-33 -12,-33 -21,-46Z'), pl, 18, 2, -48, 1.7, () => { scales(-9, -64, 20, -32, 6.4, pl.s, 0.9); line('M-10,-60 C-6,-52 -6,-42 -10,-34 M20,-50 L28,-56 M20,-47 L27,-47 M20,-44 L28,-38', pl.s, 1.6); dot(-14.5, -48.5, 2, pl.ln); }); form(P('M-3,-58 C2,-66 10,-66 13,-57Z'), pal('#b03a2a'), 1.4, 1.2);
+      line('M-14,-81 C-6,-68 12,-68 18,-81', pl.ln, 5.4); line('M-14,-81 C-6,-68 12,-68 18,-81', pl.l, 3.2); rivets([[N + 5, -72], [X - 4, -73]], pl, 1.9);
+    },
+    paul(pl) { tabs('#b03a2a', pl); for (const [y, k] of [[6, 0.84], [-1, 0.95], [-8, 1]]) fr(-1, y, 0, k, k, () => met(P('M-19,8 C-23,-6 -11,-15 2,-14 C14,-13 18,-3 16,7 L9,3 L4,9 L-3,4 L-10,10Z'), pl, 17, -2, -3, 1.5, () => br(pl.hi, 0.9, [[-18, 2, -4, -9, 15, 1]]))); },
+  });
+  Object.assign(SETS.secutor, {
+    kilt: '#5a2a22',
+    body(pl, K) { // гладкий колокол с ребром посередине: клинку не за что зацепиться
+      const { N, X } = K; met(K.tp(6), pl, 50, 3, -40, 2.2, () => {
+        fill('M5,-90 C9,-60 9,-30 5,20 L-60,20 L-60,-60 C-30,-50 -6,-66 5,-90Z', pl.d, 0.2); br(pl.hi, 2.2, [[5, -72, 9, -40, 5, 4]]); br(pl.d, 2, [[2.4, -72, 6, -40, 2.4, 4]], 0.8); br(pl.hi, 3, [[14, -74, 27, -56, 20, -24]], 0.75);
+        for (const y of [-26, -10]) { line(`M-46,${y - 2} C-18,${y + 8} 22,${y + 8} 46,${y - 5}`, pl.ln, 2.6); line(`M-46,${y + 0.4} C-18,${y + 10.4} 22,${y + 10.4} 46,${y - 2.6}`, pl.hi, 1); } wear(16, 21, -36, -82, 72, 88, pl.d, 0.5); wear(16, 9, -36, -82, 72, 88, pl.hi, 0.5); });
+      met(P('M-20,-86 C-20,-66 -10,-61 3,-61 C16,-61 25,-67 24,-86 L15,-84 C14,-73 9,-70 3,-70 C-4,-70 -10,-73 -11,-84Z'), pl, 18, 2, -72, 1.7, () => line('M-15,-84 C-14,-68 -6,-65.4 3,-65.4 C12,-65.4 20,-69 20,-84', '#b03a2a', 2.4)); const e = [[N + 1, -62], [N + 3, -50], [-20, -20], [-19, -4], [X, -63], [X - 1, -51], [21, -21], [20, -5]]; rivets(e, pl, 2.1);
+    },
+    paul(pl) { met(P('M-22,17 C-28,-2 -13,-10 1,-9 C15,-8 20,2 17,15 C7,9 -8,9 -22,17Z'), pl, 19, -2, 4, 1.8, () => line('M-20,12 C-8,5 6,5 16,11', '#b03a2a', 2)); met(P('M-24,8 C-30,-15 -13,-28 3,-26 C19,-24 23,-7 19,7 C8,1 -9,1 -24,8Z'), pl, 24, -2, -8, 2, () => { br(pl.hi, 2, [[-20, -4, -10, -20, 6, -22]]); br(pl.s, 1.5, [[-23, 3, -4, -6, 19, 2]]); }); rivets([[-17, 0], [13, -1]], pl, 1.9); },
+  });
+  const KILT = {};
+  for (const s in SETS) for (let t = 1; t <= 7; t++) { const id = s + ':' + t, q = SETS[s]; TP[id] = matPal(t); HE[id] = q.head; FORE[id] = q.fore; UPARM[id] = q.up; SHIN[id] = q.shin; if (q.thigh) THIGH[id] = q.thigh; CUIR[id] = q.body; PAUL[id] = q.paul; KILT[id] = q; }
+
   // Пояс, набедренник и птеруги; t уровень
   function waist(v, K, col) {
-    const id = typeof v === 'string', t = id ? 4 : v, L = S.dyn, sw = (i) => L.bx * 9 + sin(T / 420 + i * 0.6) * 0.8 + (K.lean || 0) * -4, gl = K.look && K.look.gl;
+    const id = typeof v === 'string', kl = KILT[v], t = kl && kl.loin ? 1 : id ? 4 : v, L = S.dyn, sw = (i) => L.bx * 9 + sin(T / 420 + i * 0.6) * 0.8 + (K.lean || 0) * -4, gl = K.look && K.look.gl;
     // балтеус: широкий пояс, главный признак гладиатора
     const belt = (m, lt) => { form(P('M-24,-12 C-8,-5 12,-5 25,-13 L26,3 C12,10 -8,10 -24,4Z'), pal(lt), 2.4, 1.6); for (const [x, y] of [[-19, -5], [-11.5, -3], [18, -5]]) met(new Path2D(`M${x - 3.4},${y - 4.4} h6.8 v10 h-6.8Z`), m, 7, x, y, 1.1, () => dot(x, y + 0.6, 1.2, m.ln)); met(P('M-5,-9 L12,-9.6 L13,6 L4,8.6 L-5,6.4Z'), m, 11, 4, -2, 1.5, () => { if (v === 7) { dot(4, -1, 3.4, EMB); dot(4, -1, 1.5, HOT); } else line('M0,-4 a4.4,4.4 0 1,0 8.4,0 a4.4,4.4 0 1,0 -8.4,0', m.ln, 1.1); }); };
     if (t < 3) { // набедренная повязка с узлом
-      const q = pal(col || { murm: '#a83a30', thraex: '#b06a2c', retiar: '#3f7f86', secutor: '#6b5a8a', hoplo: '#3f6f8f' }[gl] || (t ? '#a83a30' : '#c2a878')), s = sw(0); if (t === 2) for (let i = 0; i < 7; i++) { const x = -24 + i * 6.9; form(new Path2D(`M${x},0 L${x + 7},0 L${x + 7.4 + sw(i)},22 L${x + 3.6 + sw(i)},27 L${x - 0.4 + sw(i)},22Z`), pal('#7a4526'), 2, 1.1); }
+      const q = pal(col || (kl && kl.kilt) || { murm: '#a83a30', thraex: '#b06a2c', retiar: '#3f7f86', secutor: '#6b5a8a', hoplo: '#3f6f8f' }[gl] || (t ? '#a83a30' : '#c2a878')), s = sw(0); if (t === 2) for (let i = 0; i < 7; i++) { const x = -24 + i * 6.9; form(new Path2D(`M${x},0 L${x + 7},0 L${x + 7.4 + sw(i)},22 L${x + 3.6 + sw(i)},27 L${x - 0.4 + sw(i)},22Z`), pal('#7a4526'), 2, 1.1); }
       form(new Path2D(`M-21,-4 L22,-5 C24,6 26,14 25,${t === 2 ? 14 : 21} C14,${t === 2 ? 18 : 27} -12,${t === 2 ? 18 : 27} -24,${t === 2 ? 14 : 20} C-24,10 -23,3 -21,-4Z`), q, 5, 1.6, () => br(q.d, 1.8, [[-19, 0, -8, 12, 4, 8], [-21, 6, -8, 20, 4, 12], [22, 0, 14, 10, 6, 8], [24, 8, 14, 18, 6, 12]], 0.65)); form(new Path2D(`M-4,2 L13,1 L${15 + s},30 L${9 + s},27 L${5 + s},35 L${-1 + s},28 L${-6 + s},31Z`), q, 4, 1.5, () => br(q.d, 1.6, [[1, 4, 0, 18, -1 + s, 28], [8, 4, 9, 18, 9 + s, 28]], 0.7));
-      belt(t ? BRASS : metPal('#9a7a50', '#d8b98a', '#5c4424'), t === 2 ? '#54301a' : '#5d3a24'); return;
+      belt(kl ? matPal(v) : t ? BRASS : metPal('#9a7a50', '#d8b98a', '#5c4424'), t === 2 ? '#54301a' : '#5d3a24'); return;
     }
-    const m = matPal(v), l = pal(col || (v === 7 ? '#2a1a2e' : { hook: '#7a1b28', laurel: '#5a1a86', forge: '#3a2026', stove: '#3a2420', boar: '#5c3420', frost: '#31598f', cobra: '#1f4a3c', viper: '#2c5a3e', net: '#2f6f78' }[v] || (t === 4 ? '#8e2a26' : '#a3162a'))), n = 7;
+    const m = matPal(v), l = pal(col || (kl && kl.kilt) || (v === 7 ? '#2a1a2e' : { hook: '#7a1b28', laurel: '#5a1a86', forge: '#3a2026', stove: '#3a2420', boar: '#5c3420', frost: '#31598f', cobra: '#1f4a3c', viper: '#2c5a3e', net: '#2f6f78' }[v] || (t === 4 ? '#8e2a26' : '#a3162a'))), n = 7;
     for (const row of [0, 1]) for (let i = 0; i < n - row; i++) {
       const x = -24 + row * 3.4 + i * 6.9, s = sw(i) + (i - 3) * 1.3, y = row ? 22 : 31, q = v === 7 ? new Path2D(`M${x},-2 L${x + 7},-2 L${x + 7.4 + s},${y - 7} L${x + 5 + s * 1.2},${y + 6 - (i % 2) * 7} L${x + 3 + s},${y - 2} L${x - 0.4 + s},${y + 2 + (i % 3) * 2}Z`) : new Path2D(`M${x},-2 L${x + 7},-2 L${x + 7.4 + s},${y - 3} L${x + 3.6 + s},${y + 1.5} L${x - 0.4 + s},${y - 3}Z`);
       form(q, l, 2, 1.1); if (v !== 7) rivets([[x + 3.5 + s * 0.8, y - 5], [x + 3.5 + s * 0.45, y - 13]], m, 1.2);
@@ -610,7 +684,8 @@
       const tq = Math.round((p.tw || 0) * 5);
       fr(0, 0, ln, 1, 1 + bx / 67, () => { spr('torso', tq, kit.tbox || [K0.N - 20, -97, K0.X + 20, 30], K0, () => torsoPart(body(tq / 5))); if (kit.live) kit.live(K); else if (A.body === 7) glow(7.4, -61.6, 22, EMB, 0.35 * pulse()); });
       fr(0, 0, kit.waist ? 0 : ln * 0.35, 1, 1, () => V.sway('w', 0, 0.3, () => spr('waist', 0, kit.wbox || [-36, -18, 42, 50], K0, () => (kit.waist ? kit.waist(K0) : waist(typeof A.body === 'string' ? A.body : typeof A.legs === 'string' && A.body < 5 ? A.legs : Math.max(A.body, lvl(A.legs)), K0)))));
-      if (look.gl === 'retiar') fr(fH[0], fH[1], D.bx * 0.5 + sin(T / 520) * 0.03, 1, 1, () => spr('net', 0, [-34, -12, 34, 92], K0, net)); else if (A.shield && !K.noShield) fr(fH[0] + 3, fH[1], ln * 0.5, 1, 1, () => G.drawShield(c, A.shield, T));
+      const mesh = typeof A.shield === 'string' && A.shield.startsWith('retiar') ? A.shield : look.gl === 'retiar' ? 4 : 0;
+      if (mesh && !K.noShield) fr(fH[0], fH[1], D.bx * 0.5 + sin(T / 520) * 0.03, 1, 1, () => spr('net' + mesh, 0, [-34, -12, 34, 92], K0, () => net(matPal(mesh)))); else if (A.shield && !K.noShield) fr(fH[0] + 3, fH[1], ln * 0.5, 1, 1, () => G.drawShield(c, A.shield, T));
       const nk0 = Tt(5, -78 - bx), hr = ln * 0.4 + p.hd, hp = [nk0[0] + sin(hr + ln * 0.4) * (25 + K.hy) + 2, nk0[1] - cos(hr) * (25 + K.hy)];
       if (!K.noNeck) fr(nk0[0], nk0[1], -ang(hp, nk0), 1, 1, () => spr('neck', 0, [-24, -24, 24, 12], { ...K0, noRim: 1 }, () => neckPart(K0)));
       if (kit.collar) fr(nk0[0], nk0[1], ln, 1, 1, () => spr('collar', 0, [-42, -42, 38, 28], K0, () => kit.collar(K0, [0, 0])));
@@ -661,15 +736,15 @@
     form(s.path, pl, 4.4 * g, 1.8, () => { armMuscle(pl, sh, el, ha, a1, a2, g, K.b); char(el, ha, cr); if (K.tex) K.tex(K, s); }); if (cr > 0.1) armVeins(sh, el, ha, a1, a2, g, cr); if (cr > 0.6) bone(el, a2, g, () => horn(-3, 5, 2.6, 8 + cr * 12, 8, 0.5, pal('#3a2530'), 3));
     if (!far) cut(ha, a2, -4); if (UPARM[t]) bone(sh, a1, g, () => UPARM[t](matPal(t), far)); if (far) { const q = gloves(K); bone([ha[0] - sin(a2) * 3, ha[1] - cos(a2) * 3], a2, 0.92 + g * 0.1, () => hand(q.pl, s.op, q.gl, q.cl)); } if (FORE[t]) bone(el, a2, g, () => FORE[t](matPal(t), far));
   }
-  function paulPart(K, far) { const t = K.A.body, g = K.ga, cr = K.cr, q = 0.82 + g * 0.2; if (PAUL[t]) fr(0, 0, 0, (far ? -0.92 : 1.06) * q, q, () => PAUL[t](matPal(t), !far)); if (K.A.arms === 'net') galerus(far); if (cr > 0.68 && t !== 7) fr(0, 0, 0, far ? -1 : 1, 1, () => { const h = pal('#3a2530'); horn(-7, -10, -2.2, 12 + cr * 12, 10, 0.6, h, 3); if (!far) horn(3, -13, -1.65, 8 + cr * 9, 8, 0.3, h, 2); }); }
+  function paulPart(K, far) { const t = K.A.body, g = K.ga, cr = K.cr, q = 0.82 + g * 0.2; if (PAUL[t]) fr(0, 0, 0, (far ? -0.92 : 1.06) * q, q, () => PAUL[t](matPal(t), !far)); if (K.A.arms === 'net' && !(KILT[t] && KILT[t].loin)) galerus(far); if (cr > 0.68 && t !== 7) fr(0, 0, 0, far ? -1 : 1, 1, () => { const h = pal('#3a2530'); horn(-7, -10, -2.2, 12 + cr * 12, 10, 0.6, h, 3); if (!far) horn(3, -13, -1.65, 8 + cr * 9, 8, 0.3, h, 2); }); }
   // Сеть ретиария свисает из дальней руки, по краю свинцовые грузила
-  function net() {
+  function net(pl) {
     const q = P('M-3,-4 C-12,10 -30,40 -31,68 C-14,84 12,86 31,70 C27,42 12,12 3,-4Z'), r = pal('#cdb98a'), g = new Path2D(), at = (n, u) => { const y = n / 6; return [u * (3 + 29 * Math.pow(y, 0.8)), -4 + y * (85 - u * u * 12)]; };
     for (let n = 0; n < 6; n++) for (let k = -4; k <= 4; k++) for (const e of [-1, 1]) { const u = (k + (n % 2 ? 0.5 : 0)) / 4, w = u + e / 8; if (Math.abs(u) > 1 || Math.abs(w) > 1.01) continue; g.moveTo(...at(n, u)); g.lineTo(...at(n + 1, w)); }
-    c.save(); c.clip(q); fill(q, '#1c1220', 0.2); line(g, r.ln, 3); line(g, r.m, 1.5); c.restore(); line('M-31,68 C-14,84 12,86 31,70', r.ln, 5); line('M-31,68 C-14,84 12,86 31,70', r.m, 2.8); rivets([[-28, 71], [-18, 78], [-6, 82], [7, 82], [19, 78], [28, 72]], IRON, 3); form(P('M-7,-7 h14 v9 h-14Z'), pal('#7a4526'), 1.6, 1.2);
+    c.save(); c.clip(q); fill(q, '#1c1220', 0.2); line(g, r.ln, 3); line(g, r.m, 1.5); c.restore(); line('M-31,68 C-14,84 12,86 31,70', r.ln, 5); line('M-31,68 C-14,84 12,86 31,70', r.m, 2.8); rivets([[-28, 71], [-18, 78], [-6, 82], [7, 82], [19, 78], [28, 72]], pl, 3); form(P('M-7,-7 h14 v9 h-14Z'), pal('#7a4526'), 1.6, 1.2);
   }
   // Галер ретиария: высокий щиток над плечом
-  function galerus(far) { if (!far) return; fr(0, 0, 0, 1, 1, () => met(P('M-15,12 C-20,-6 -14,-26 -2,-36 C10,-40 24,-34 28,-24 C20,-22 18,-10 17,12 C6,6 -6,6 -15,12Z'), SEA, 24, 4, -14, 1.8, () => { patina(18, -18, -38, 44, 48); line('M4,-28 v26 M-3,-22 L4,-28 L11,-22 M-3,-28 L-3,-20 M11,-28 L11,-20', SEA.s, 2.2); line('M-11,8 C-14,-6 -10,-22 0,-30 C8,-34 18,-30 22,-24', SEA.hi, 1); })); }
+  function galerus(far, pl = SEA) { if (!far) return; fr(0, 0, 0, 1, 1, () => met(P('M-15,12 C-20,-6 -14,-26 -2,-36 C10,-40 24,-34 28,-24 C20,-22 18,-10 17,12 C6,6 -6,6 -15,12Z'), pl, 24, 4, -14, 1.8, () => { if (pl === SEA) patina(18, -18, -38, 44, 48); line('M4,-28 v26 M-3,-22 L4,-28 L11,-22 M-3,-28 L-3,-20 M11,-28 L11,-20', pl.s, 2.2); line('M-11,8 C-14,-6 -10,-22 0,-30 C8,-34 18,-30 22,-24', pl.hi, 1); })); }
   function legPart(K, s) {
     const { h, k, ft, a1, a2, far, g } = s, pl = K.pl, cr = K.cr, t = K.A.legs; s.path = limbPath(h, k, ft, a1, a2, LEG_U, LEG_L, g); if (K.leg && K.leg(K, s)) return;
     form(s.path, pl, 5 * g, 1.8, () => { legMuscle(pl, h, k, ft, a1, a2, g, K.b); char(k, ft, cr); if (K.tex) K.tex(K, s); }); if (cr > 0.25) bone(k, a2, g, () => veins(P('M4,-4 C10,0 14,-3 20,4 C26,6 30,0 38,2 M20,4 C22,9 28,9 32,8'), cr, 0.9)); if (lvl(t) < 2) cut(ft, a2, 2.5);
@@ -833,11 +908,12 @@
   };
 
   // Иконки лавки: манекен с одной вещью, кадрированный по слоту
-  G.iconArmor = (cv, slot, t) => {
-    const x = cv.getContext('2d'), z = { head: [1.22, -4, 214], body: [1.05, 2, 146], arms: [1.7, 4, 122], legs: [1.02, -2, 56], shield: [1.05, 0, 0] }[slot], k = cv.width / 120;
+  G.iconArmor = (cv, slot, t, zoom) => {
+    const x = cv.getContext('2d'), z = { head: [1.22, -4, 214], body: [1.05, 2, 146], arms: [1.7, 4, 122], legs: [1.02, -2, 56], shield: [1.05, 0, 0] }[slot], k = zoom || cv.width / 120;
     const f = { look: { skin: '#8d7a6c', hair: 0, beard: 0, hairCol: '#5c4b40' }, stats: { str: 8 }, armor: Object.assign({ head: 0, body: 0, arms: 0, legs: 0, shield: 0 }, { [slot]: t }) };
     x.clearRect(0, 0, cv.width, cv.height); x.save(); x.translate(cv.width / 2, cv.height / 2); x.scale(k, k);
-    if (slot === 'shield') { x.scale(z[0], z[0]); G.drawShield(x, t, 0); } else { x.translate(z[1] * z[0], z[2] * z[0]); x.scale(z[0], z[0]); G.drawFighter(x, f, ICON[slot] || G.POSES.idle, { noShadow: true, noWeapon: true }); }
+    if (String(t).startsWith('retiar') && slot === 'shield') { const o = [c, lx, ly, T, S]; c = x; lx = 0.8; ly = -0.6; T = 0; S = { dyn: REST, K: {} }; c.lineJoin = c.lineCap = 'round'; x.scale(1.12, 1.12); x.translate(0, -39); net(matPal(t)); [c, lx, ly, T, S] = o; }
+    else if (slot === 'shield') { x.scale(z[0], z[0]); G.drawShield(x, t, 0); } else { x.translate(z[1] * z[0], z[2] * z[0]); x.scale(z[0], z[0]); G.drawFighter(x, f, ICON[slot] || G.POSES.idle, { noShadow: true, noWeapon: true }); }
     x.restore();
   };
   const ICON = { arms: Object.assign({}, G.POSES.idle, { na: 0.15, ne: 1.35, fa: -0.5, fe: 0.2, ln: 0 }), body: Object.assign({}, G.POSES.idle, { na: -0.5, ne: 0.35, fa: 0.55, fe: 0.3, ln: 0.02 }), legs: Object.assign({}, G.POSES.idle, { nl: -0.3, nk: 0.15, fl: 0.4, fk: 0.2 }) };

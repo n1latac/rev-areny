@@ -29,11 +29,11 @@ function fight(h, e, ai) {
   return { b, t };
 }
 function shop(h, wt) {
-  const m = G.discount(h);
+  const m = G.discount(h), S = process.env.SET; // SET=murm|thraex|secutor|retiar: бот одевается у одной школы
   for (let go = true; go;) {
     go = false;
     for (let t = 7; t > h.weapon.tier; t--) { const p = Math.round(G.weaponPrice(t) * m); if (G.reqLevel(t) <= h.level && p <= h.gold) { h.gold -= p; h.weapon = arm({ type: wt, tier: t, up: 0, el: h.weapon.el }); go = true; break; } }
-    for (const s in G.SLOTS) for (let t = 7; t > h.armor[s]; t--) { const p = Math.round(G.armorPrice(s, t) * m); if (G.reqLevel(t) <= h.level && p <= h.gold) { h.gold -= p; h.armor[s] = t; delete h.worn[s]; go = true; break; } }
+    for (const s in G.SLOTS) for (let t = 7; t > h.armor[s]; t--) { const p = Math.round((S ? G.garbPrice : G.armorPrice)(s, t) * m); if (G.reqLevel(t) <= h.level && p <= h.gold) { h.gold -= p; h.armor[s] = t; if (S) h.worn[s] = S + ':' + t; else delete h.worn[s]; go = true; break; } }
   }
 }
 // ARMS=1: бот берёт второе оружие уровня, когда оно есть

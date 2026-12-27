@@ -692,6 +692,31 @@
     const m = R.steel; K.form(ell(0, 0, 27, 29), m, { tex: 'hammer', diag: true, lw: 2.8 }); K.form(ell(0, 0, 21, 23), R.blue, { diag: true, lw: 1.4, tex: 'stone' }); ring(6, (a) => { const x = Math.cos(a), y = Math.sin(a); K.line(`M0 0L${n2(x * 19)} ${n2(y * 21)}M${n2(x * 11)} ${n2(y * 12)}L${n2(Math.cos(a + 0.35) * 17)} ${n2(Math.sin(a + 0.35) * 18)}M${n2(x * 11)} ${n2(y * 12)}L${n2(Math.cos(a - 0.35) * 17)} ${n2(Math.sin(a - 0.35) * 18)}`, '#e6f8ff', 1.7); }); K.form(ell(0, 0, 7.4, 7.8), m, { lw: 1.6 }); K.glint(3, -3, 4);
     ring(5, (a, i) => { const b = 0.7 + i * 0.4, x = Math.cos(b) * 25, y = Math.sin(b) * 27; K.form(poly([[x - 3, y - 1], [x + 1, y + 10 + (i % 2) * 5], [x + 4, y - 1]]), ['#ffffff', '#bdf0ff', '#5fa8e0', '#8a86d8', '#25467a'], { lw: 1 }); });
   };
+  // Щиты школ: рисунок один, металл от уровня. Ключ «школа:уровень», как в hero.worn
+  const TIER = [null, R.pale, R.leather, R.bronze, R.iron, R.steel, R.gold, R.abyss], FIN = ['#d9674a', '#96362c', '#521a26', '#6f3266', '#2a0916'], GREEN = ['#8fc79a', '#3b7350', '#1c4034', '#4a5a86', '#0e211c'];
+  const SCH = {
+    thraex(K, m) { // пармула: малый выпуклый прямоугольник, зелёное поле, ветви и острый умбон
+      const o = [[-25, -30, 1], [0, -34], [25, -30, 1], [30, -24, 1], [32, 0], [30, 24, 1], [25, 30, 1], [0, 34], [-25, 30, 1], [-30, 24, 1], [-32, 0], [-30, -24, 1]], q = (k, l) => o.map((p) => [p[0] * k, p[1] * l, p[2]]);
+      K.form(o, m, { tex: 'hammer', diag: true, lw: 3 }); K.form(q(0.83, 0.84), GREEN, { diag: true, lw: 1.4, tex: 'stone' }); K.line(sp(q(0.7, 0.71)), m[4], 2.8); K.line(sp(q(0.7, 0.71)), m[1], 1.5);
+      for (const s of [-1, 1]) for (const t of [-1, 1]) { K.line(`M${s * 3} ${t * 20}Q${s * 16} ${t * 19} ${s * 19} ${t * 5}`, m[4], 2.6); K.line(`M${s * 3} ${t * 20}Q${s * 16} ${t * 19} ${s * 19} ${t * 5}`, m[1], 1.3); for (const [x, y, a] of [[7, 19, 0.5], [13, 16.5, 0.1], [17, 11.5, -0.5]]) K.form([[s * x, t * y, 1], [s * (x + 3 * Math.cos(a) - 1), t * (y - 5)], [s * (x - 3), t * (y - 7), 1], [s * (x - 2.4), t * (y - 2)]], m, { lw: 0.8 }); }
+      K.form(ell(0, 0, 11, 11.6), m, { diag: true, tex: 'hammer', lw: 2 }); K.form(star(0, 0, 9, 5, 8), GREEN, { lw: 0.9 }); K.form(poly([[-4.6, 3.6], [3.4, -9.6], [5.4, 4.4]]), m, { lw: 1.5 }); for (const s of [-1, 1]) for (const t of [-1, 1]) K.rivet(s * 26, t * 25.4, 2.1, m);
+    },
+    murm(K, m) { // скутум: морская синева, рыба-мормир и волны, алые углы
+      const o = [[-25, -52, 1], [0, -56], [25, -52, 1], [31, -46, 1], [34, 0], [31, 46, 1], [25, 52, 1], [0, 56], [-25, 52, 1], [-31, 46, 1], [-34, 0], [-31, -46, 1]], f = o.map((p) => [p[0] * 0.84, p[1] * 0.9, p[2]]);
+      K.form(o, m, { tex: 'steel', diag: true, lw: 3 }); K.form(f, R.blue, { diag: true, lw: 1.5, tex: 'stone' });
+      K.clip(sp(f), () => { for (const s of [-1, 1]) for (const t of [-1, 1]) K.form(poly([[s * 30, t * 52], [s * 5, t * 52], [s * 30, t * 27]]), FIN, { lw: 1.3 }); for (const y of [-27, 25, 33]) { const w = `M-32 ${y}q5.4 -8 10.7 0t10.7 0t10.7 0t10.7 0t10.7 0t10.7 0`; K.line(w, m[4], 4); K.line(w, m[1], 2.2); } });
+      K.form([[-25, 1, 1], [-15, -13], [2, -15], [13, -5], [26, -17, 1], [23, 0], [27, 15, 1], [13, 6], [2, 15], [-15, 13]], m, { lw: 2, diag: true, tex: 'steel' }); K.form([[-8, -14, 1], [0, -23, 1], [9, -20, 1], [8, -9, 1]], FIN, { lw: 1.3 });
+      for (const x of [-4, 2, 8]) K.cut(`M${x} -11Q${x + 5} 0 ${x} 11`, m, 1.2); K.cut('M-12 -12Q-7 0 -12 12M16 -5L23 -11M16 1L22 1M16 6L23 11', m, 1.3); K.fill(ell(-17.5, -3, 2.3, 2.3), m[4]); K.fill(ell(-17, -3.6, 0.8, 0.8), '#fff');
+      for (const [x, y] of [[-28, -44], [28, -44], [0, -52], [-31, -20], [31, -20], [-31, 20], [31, 20], [-28, 44], [28, 44], [0, 52]]) K.rivet(x, y, 1.9, m);
+    },
+    secutor(K, m) { // высокий щит с покатым верхом: голый металл, ребро, толстый обод
+      const o = [[0, -60], [19, -53], [30, -34], [32, 0], [30, 40, 1], [24, 52, 1], [0, 57], [-24, 52, 1], [-30, 40, 1], [-32, 0], [-30, -34], [-19, -53]], f = o.map((p) => [p[0] * 0.8, p[1] * 0.86, p[2]]);
+      K.form(o, m, { tex: 'steel', diag: true, lw: 3.4 }); K.form(f, m, { tex: 'hammer', diag: true, lw: 2 }); K.line(sp(o.map((p) => [p[0] * 0.9, p[1] * 0.93, p[2]])), FIN[4], 4); K.line(sp(o.map((p) => [p[0] * 0.9, p[1] * 0.93, p[2]])), FIN[1], 2.2);
+      for (const y of [-26, 26]) { K.form(poly([[-26, y - 4], [26, y - 4], [26, y + 4], [-26, y + 4]]), m, { tex: 'steel', lw: 1.6 }); for (const x of [-20, 20]) K.rivet(x, y, 2.2, m); } K.form([[-4.6, -52, 1], [4.6, -52, 1], [5.6, 50, 1], [-5.6, 50, 1]], m, { tex: 'steel', lw: 1.8, diag: true });
+      K.form([[0, -17, 1], [10, -9], [12, 0], [10, 9], [0, 17, 1], [-10, 9], [-12, 0], [-10, -9]], m, { lw: 2.2, diag: true, tex: 'steel' }); K.cut('M0 -14L0 14', m, 1.4); K.fill(sp([[2, -10], [7, -5], [7, 3], [3, 5]]), 'rgba(255,255,255,.4)'); K.cut('M-22 8L-9 19M13 -16L22 -8M10 35L20 42', m, 1.3); K.nick(31, 14, 3, m);
+    },
+  };
+  for (const s in SCH) for (let t = 1; t <= 7; t++) shields[s + ':' + t] = (K) => SCH[s](K, TIER[t]);
   const shCache = new Map();
   const iris = () => iris.cv || (iris.cv = layer(120, 120, (c) => { c.translate(60, 60); const g = c.createRadialGradient(0, 0, 8, 0, 0, 56); g.addColorStop(0, '#fff2a0'); g.addColorStop(0.45, '#ff9a2a'); g.addColorStop(0.8, '#c22018'); g.addColorStop(1, '#3a0614'); c.fillStyle = g; c.beginPath(); c.arc(0, 0, 56, 0, 7); c.fill(); const r = seeded(77); for (let i = 0; i < 64; i++) { const a = i / 64 * TAU + r() * 0.06; c.strokeStyle = i % 2 ? 'rgba(255,235,140,.55)' : 'rgba(90,8,20,.55)'; c.lineWidth = 1 + r() * 2; c.beginPath(); c.moveTo(Math.cos(a) * 16, Math.sin(a) * 16); c.lineTo(Math.cos(a + 0.05) * (34 + r() * 20), Math.sin(a + 0.05) * (34 + r() * 20)); c.stroke(); } }));
   function bigEye(c, t) {
