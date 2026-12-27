@@ -21,6 +21,18 @@ const ones = () => ({ str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 });
   ok(!G.partOpen(H({}), 'tmp', 'arms') && G.partOpen(full, 'tmp', 'weapon') && !G.armIds('sword').includes('tmpBig'), 'сет открывается по частям и не лежит на обычной полке');
   const f = G.makeFar(full, 'tmp'); ok(G.setCount(f, 'tmp') === 6 && new G.Battle(H({}), f, G.CITIES[1]).f[1].tx.dmg === 0.1, 'гость из дальних земель дерётся в полном сете');
   delete G.ARMS.tmpBig; delete G.SETS.tmp;
+  // особые свойства полных сетов: каждое проверяем настоящим сетом при предсказуемой случайности
+  const R = Math.random, suit = (id, st = {}) => { const a = G.ARMS[G.SETS[id].weapon]; return H(Object.assign({ str: 10, agi: 10, atk: 10, def: 10, vit: 10, mag: 10 }, st), a.type, { level: 16, city: 4, weapon: { type: a.type, tier: a.tier, up: 0, el: null, v: G.SETS[id].weapon }, armor: { head: 5, body: 5, arms: 5, legs: 5, shield: 5 }, worn: Object.fromEntries(Object.keys(G.SLOTS).map((x) => [x, id + ':5'])) }); };
+  const duel = (id, roll) => { const h = suit(id), d = H({ vit: 40 }, 'sword', { level: 16, armor: { head: 5, body: 5, arms: 5, legs: 5, shield: 5 } }), q = new G.Battle(h, d, G.CITIES[0]); q.f[0].pos = 4; q.f[1].pos = 5; Math.random = () => roll; return q; };
+  let q = duel('knight', 0.3); q.strike(0, 'power'); const cut = q.ev.find((e) => e.t === 'dmg'); q = duel('knight', 0.3); q.f[0].tx.pierce = 0; q.strike(0, 'power'); const dull = q.ev.find((e) => e.t === 'dmg'); ok(cut.hp > dull.hp && cut.ar < dull.ar, 'рыцарь пробивает часть брони');
+  q = duel('wolf', 0.5); const calm = q.base(0); q.f[0].hp = 1; ok(q.base(0) > calm * 1.15, 'раненый волк бьёт сильнее');
+  q = duel('scorpion', 0.01); q.strike(0, 'normal'); ok(q.f[1].fx.poison, 'критический удар скорпиона отравляет'); q = duel('scorpion', 0.6); q.strike(0, 'normal'); ok(!q.f[1].fx.poison && !q.f[1].fx.bleed, 'обычный удар скорпиона не отравляет');
+  q = duel('sea', 0.1); q.strike(0, 'normal'); ok(q.f[1].fx.snare && !q.can(1, 'back') && !q.can(1, 'fwd') && !q.can(1, 'jump') && q.range(1, 'normal') === 1 && q.can(1, 'normal'), 'сеть держит на месте, но бить не мешает'); q.endRound(); ok(!q.f[1].fx.snare, 'сеть держит врага один ход');
+  q = duel('sea', 0.1); q.f[1].tx.snare = 20; q.strike(1, 'normal'); q.endRound(); ok(q.f[0].fx.snare, 'сеть врага доживает до хода героя'); q.endRound(); ok(!q.f[0].fx.snare, 'и потом спадает');
+  q = duel('praetor', 0.3); q.f[0].guard = true; q.strike(1, 'normal'); ok(q.f[1].ar < q.f[1].maxAr, 'преторианец отвечает на удар в щит'); q = duel('knight', 0.3); q.f[0].guard = true; q.strike(1, 'normal'); ok(q.f[1].ar === q.f[1].maxAr, 'без сета ответа нет');
+  q = duel('sun', 0.3); q.f[0].mp = 0; q.strike(0, 'normal'); ok(q.f[0].mp === 12, 'удар жреца возвращает ману'); Math.random = R;
+  ok(G.canWield(H({ str: 25 }), 'sword', 6, 'oath') && !G.canWield(H({ agi: 25 }), 'sword', 6, 'oath') && G.canWield(H({ def: 25 }), 'sword', 6, 'aquila') && G.canWield(H({ mag: 25 }), 'spear', 6, 'dawn'), 'оружие сета служит характеристике своего сета');
+  for (let i = 0; i < 400; i++) { const e = G.makeEnemy(H({}, 'sword', { level: 22, city: 5 }), 1); if (G.isBig(e.weapon) || (G.ARMS[e.weapon.v] || {}).set) throw Error('у обычного врага редкое оружие'); }
   const k = new G.Battle(H({}), G.makeEnemy(H({}), 1), G.CITIES[0]); k.f[1].pos = 5; k.knock(1, 2); const at = k.f[1].pos; k.knock(1, 2); ok(at === 7 && k.f[1].pos === 7, 'после отброса боец упирается'); for (let i = 0; i < 3; i++) k.endRound(); k.knock(1, 2); ok(k.f[1].pos === 9, 'через два хода его снова можно сдвинуть');
 }
 function smart(b) {

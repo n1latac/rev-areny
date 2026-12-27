@@ -15,11 +15,13 @@
   // Оружие: у каждого класса своя характеристика. Ступень открывает порог NEED или поздний уровень lateLevel, ступени 0 и 1 доступны всем
   G.NEED = [0, 0, 6, 10, 15, 20, 25, 31];
   G.CLASS_STATS = { sword: ['agi'], axe: ['str', 'vit'], mace: ['str'], spear: ['atk'] };
-  G.skill = (s, type) => { const k = G.CLASS_STATS[type]; return k.reduce((a, x) => a + s[x], 0) / k.length; }; // у топоров среднее, половинки не округляются
+  // Оружие сета может служить другой характеристике: поле by в G.ARMS. Сюда передают класс или само оружие
+  G.skillKeys = (w) => (w.v && !w.tr && G.ARMS[w.v] && G.ARMS[w.v].by) || G.CLASS_STATS[w.type || w];
+  G.skill = (s, w) => { const k = G.skillKeys(w); return k.reduce((a, x) => a + s[x], 0) / k.length; }; // у топоров среднее, половинки не округляются
   G.lateLevel = (t) => (t <= 1 ? 1 : G.reqLevel(t) + 6);
-  G.canWield = (h, type, t) => t <= 1 || G.skill(h.stats, type) >= G.NEED[t] || h.level >= G.lateLevel(t);
+  G.canWield = (h, type, t, v) => t <= 1 || G.skill(h.stats, { type, v }) >= G.NEED[t] || h.level >= G.lateLevel(t);
   // Прибавка к урону: у героя от характеристики класса (или от половины лучшей боевой, чтобы чужое оружие не было бесполезным), у врагов от силы
-  G.power = (f) => { const s = f.stats; return 1 + 0.06 * (foe(f) ? s.str : Math.max(G.skill(s, f.weapon.type), Math.max(s.str, s.agi, s.atk) / 2)); };
+  G.power = (f) => { const s = f.stats; return 1 + 0.06 * (foe(f) ? s.str : Math.max(G.skill(s, f.weapon), Math.max(s.str, s.agi, s.atk) / 2)); };
   // Большое оружие (big в G.ARMS) занимает обе руки: щит надет и считается в наборе, но не защищает и в бою не виден
   G.BIG = { dmg: 0.22, cost: 1.2 };
   G.isBig = (w) => !!(w && !w.tr && G.ARMS[w.v] && G.ARMS[w.v].big);
@@ -53,7 +55,7 @@
   G.trophyPrice = (id) => { const t = G.TROPHIES[id]; return Math.round((t.slot === 'weapon' ? G.weaponPrice(t.tier) : G.armorPrice(t.slot, t.tier)) * 1.25); };
   // Свойства действуют только на героя: у боссов те же вещи уже учтены в характеристиках
   G.fxOf = (f) => {
-    const o = { st: 0, mp: 0, ar: 0, hp: 0, dmg: 0, crit: 0, acc: 0, dodge: 0, bleed: 0, cheer: 0 }; if (foe(f) && !f.far) return o; const big = G.isBig(f.weapon), add = (fx) => { for (const k in fx) o[k] += fx[k]; };
+    const o = { st: 0, mp: 0, ar: 0, hp: 0, dmg: 0, crit: 0, acc: 0, dodge: 0, bleed: 0, cheer: 0, pierce: 0, fury: 0, venom: 0, snare: 0, riposte: 0, siphon: 0 }; if (foe(f) && !f.far) return o; const big = G.isBig(f.weapon), add = (fx) => { for (const k in fx) o[k] += fx[k]; };
     for (const id of Object.keys(f.worn || {}).filter((k) => !(big && k === 'shield')).map((k) => f.worn[k]).concat((f.weapon && f.weapon.tr) || [])) { const g = G.garb(id); add(g ? G.SETS[g.s].fx : (G.TROPHIES[id] || {}).fx); }
     const v = f.weapon && !f.weapon.tr && G.ARMS[f.weapon.v]; if (v) add(v.fx);
     for (const s in G.SETS) for (const x of G.setSteps(f, s)) add(x[1]);
@@ -125,7 +127,7 @@
     const relics = [];
     if (diff && hero.city + diff > 1) relics.push(pick(Object.keys(G.TRAITS)));
     const w = { type: pick(Object.keys(G.WEAPONS)), tier: clamp(top - (diff === 2 ? 0 : 1), 0, 7), up: 0, el: diff === 2 && level > 6 ? pick(Object.keys(G.ELEMENTS)) : null };
-    const alt = G.armIds(w.type, w.tier); if (alt.length && chance(50)) w.v = pick(alt); // только вид: свойства считаются у героя
+    const alt = G.armIds(w.type, w.tier).filter((k) => !G.ARMS[k].big); if (alt.length && chance(50)) w.v = pick(alt); // только вид: свойства считаются у героя. Большое оружие у врагов бывает лишь в полном сете
     const rich = [0.75, 1, 1.5][diff];
     return G.derive(dress({
       name: pick(G.NAMES) + ' ' + pick(G.NICKS), level, diff, stats: spread(level, build), weapon: w, armor, relics,
@@ -143,7 +145,7 @@
     for (const k in G.SLOTS) { armor[k] = S.items[k] ? t : 0; if (S.items[k]) worn[k] = s + ':' + t; }
     const w = { type, tier: t, up: 0, el: null }; if (A) w[G.ARMS[S.weapon] ? 'v' : 'tr'] = S.weapon;
     return G.derive({
-      name: pick(G.NAMES), far: s, school: S.name, level, diff: 2, stats: spread(level, FAR_BUILD[type]), weapon: w, armor, worn, relics: [pick(Object.keys(G.TRAITS))], hpMul: 1.1 + hero.city * 0.07, spells: [], potions: 1,
+      name: pick(G.NAMES), far: s, school: S.name, level, diff: 2, stats: spread(level, S.fx.mp ? { mag: 4, str: 3, atk: 3, vit: 3 } : FAR_BUILD[type]), weapon: w, armor, worn, relics: [pick(Object.keys(G.TRAITS))], hpMul: 1.1 + hero.city * 0.07, spells: S.fx.mp ? (level > 5 ? ['fireball', 'heal'] : ['fireball']) : [], potions: 1,
       look: Object.assign({ skin: pick(SKIN), hair: 1, hairCol: pick(HAIR), beard: 1, scale: 1.08, form: 'human', corrupt: hero.city / 5 }, S.look),
       gold: Math.round((40 + 30 * level) * 2.2), xp: Math.round(G.xpNeed(level) * 1.5),
     });
@@ -210,7 +212,7 @@
     dist() { return Math.abs(this.f[0].pos - this.f[1].pos); }
     reach(w, kind) { return kind === 'kick' ? 1 : G.WEAPONS[this.f[w].weapon.type].reach; }
     // Дальность с учётом подшага: удар достаёт и врага, стоящего чуть поодаль
-    range(w, a) { return this.reach(w, a) + ({ quick: 2, normal: 2, power: 1, kick: 1 }[a] || 0); }
+    range(w, a) { return this.reach(w, a) + (this.f[w].fx.snare ? 0 : { quick: 2, normal: 2, power: 1, kick: 1 }[a] || 0); }
     cost(w, a) { return Math.round(G.ACTIONS[a].cost * (1 + this.f[w].level * 0.025) * (this.f[w].big && SWING.includes(a) ? G.BIG.cost : 1)); }
     jumpRange(w) { return 5 + (this.has(w, 'wind') ? 1 : 0); }
     stepRange(w) { return 2 + (this.f[w].stats.agi >= 15 ? 1 : 0) + (this.has(w, 'wind') ? 1 : 0); }
@@ -219,9 +221,9 @@
       if (f.st < this.cost(w, a) || (A.mp && f.mp < A.mp)) return false;
       if (A.spell) return f.spells.includes(a) && (a !== 'heal' || f.hp < f.maxHp);
       switch (a) {
-        case 'fwd': return d > 1;
-        case 'back': return f.dir > 0 ? f.pos > 0 : f.pos < MAXC;
-        case 'jump': return d > this.range(w, 'normal') && d <= this.reach(w) + this.jumpRange(w);
+        case 'fwd': return d > 1 && !f.fx.snare; // опутанный сетью бьёт с места, но не ходит
+        case 'back': return !f.fx.snare && (f.dir > 0 ? f.pos > 0 : f.pos < MAXC);
+        case 'jump': return !f.fx.snare && d > this.range(w, 'normal') && d <= this.reach(w) + this.jumpRange(w);
         case 'quick': case 'normal': case 'power': case 'kick': return d <= this.range(w, a);
         case 'jav': return f.jav > 0 && d >= 2;
         case 'potion': return f.potions > 0 && f.hp < f.maxHp;
@@ -247,7 +249,7 @@
       amount = Math.max(1, Math.round(amount));
       let toAr = 0;
       if (!o.pierce) {
-        const share = this.has(w, 'iron') ? 0.9 : 0.7;
+        const share = (this.has(w, 'iron') ? 0.9 : 0.7) * (1 - (o.pen || 0));
         const want = amount * share * (o.crush ? 1.7 : 1);
         toAr = Math.min(f.ar, Math.round(want));
         amount = Math.max(0, Math.round(amount - toAr / (o.crush ? 1.7 : 1)));
@@ -286,7 +288,7 @@
     }
     base(w) {
       const f = this.f[w], [a, b] = G.weaponDmg(f.weapon);
-      return rnd(a, b) * (1 + f.tx.dmg) * G.power(f) * (this.has(w, 'rage') && f.hp < f.maxHp * 0.35 ? 1.4 : 1);
+      return rnd(a, b) * (1 + f.tx.dmg) * (1 + f.tx.fury * (1 - f.hp / f.maxHp)) * G.power(f) * (this.has(w, 'rage') && f.hp < f.maxHp * 0.35 ? 1.4 : 1);
     }
     heavy(w, a) { return this.f[w].big && SWING.includes(a) ? 1 + G.BIG.dmg : 1; }
     soak(w) { const d = this.f[w].stats.def; return 1 - d / (d + 70); }
@@ -311,30 +313,33 @@
         }
       }
       this.push('attack', { w, a, res: blocked ? 'block' : 'hit', crit });
-      const dealt = this.damage(v, dmg, { crit, crush: melee && a !== 'kick' && A.weapon.type === 'mace' });
+      const dealt = this.damage(v, dmg, { crit, pen: a === 'power' ? A.tx.pierce : 0, crush: melee && a !== 'kick' && A.weapon.type === 'mace' });
       if (w === 0) this.cheer(blocked ? 1 : crit ? 14 : { quick: 5, normal: 7, power: 13, kick: 6, jump: 9, jav: 6, ult: 0 }[a]);
       if (this.over) return;
       if (melee && a !== 'kick' && this.has(w, 'vamp')) this.heal(w, dealt * 0.12);
       if (melee && this.has(v, 'thorns')) { this.damage(w, dealt * 0.2, { src: 'thorns' }); if (this.over) return; }
       if (broken) { D.fx.stun = 1; this.push('text', { w: v, text: 'Стойка сломана!', col: '#ffd23c', big: true }); if (w === 0) this.cheer(12); }
-      if (!blocked && a !== 'kick') this.procs(w, v, melee);
+      if (melee && a !== 'kick' && A.tx.siphon && A.mp < A.maxMp) { A.mp = Math.min(A.maxMp, A.mp + A.tx.siphon); this.push('text', { w, text: 'Свет солнца: мана', col: '#ffe27a' }); }
+      if (!blocked && a !== 'kick') this.procs(w, v, melee, crit);
       if (a === 'kick' || a === 'ult') this.knock(v, a === 'ult' ? 2 : 2 + (this.has(w, 'boot') ? 1 : 0));
       else if (a === 'power' && !blocked) this.knock(v, 1);
-      if (counter && !this.over) {
-        this.push('text', { w: v, text: 'КОНТРУДАР!', col: '#7fe3ff', big: true });
+      const rip = !counter && blocked && melee && D.tx.riposte && this.dist() <= Math.max(2, this.reach(v)) ? D.tx.riposte : 0; // преторианец отвечает на любой удар в щит, но слабее контрудара
+      if ((counter || rip) && !this.over) {
+        this.push('text', { w: v, text: rip ? 'Ответный удар!' : 'КОНТРУДАР!', col: '#7fe3ff', big: !rip });
         this.push('attack', { w: v, a: 'quick', res: 'hit' });
-        A.st = Math.max(0, A.st - 18);
-        if (v === 0) this.cheer(18);
-        this.damage(w, this.base(v) * this.heavy(v, 'quick') * 0.85 * this.soak(w), { crush: D.weapon.type === 'mace' });
+        if (!rip) A.st = Math.max(0, A.st - 18);
+        if (v === 0) this.cheer(rip ? 6 : 18);
+        this.damage(w, this.base(v) * this.heavy(v, 'quick') * (rip || 0.85) * this.soak(w), { crush: D.weapon.type === 'mace' });
       }
     }
-    procs(w, v, melee) {
+    procs(w, v, melee, crit) {
       const A = this.f[w], D = this.f[v], p = this.base(w);
-      if (melee && A.weapon.type === 'axe' && chance(30 + A.tx.bleed)) { D.fx.bleed = { n: 3, d: p * 0.14 }; this.push('text', { w: v, text: 'Кровотечение', col: '#ff5a5a' }); }
+      if (melee && chance((A.weapon.type === 'axe' ? 30 : 0) + A.tx.bleed)) { D.fx.bleed = { n: 3, d: p * 0.14 }; this.push('text', { w: v, text: 'Кровотечение', col: '#ff5a5a' }); }
       if (!melee) return;
       if (A.weapon.el === 'fire' && chance(35)) { D.fx.burn = { n: 3, d: p * 0.16 }; this.push('text', { w: v, text: 'Горит!', col: '#ff9a3a' }); }
-      if (A.weapon.el === 'poison' && chance(35)) { D.fx.poison = { n: 5, d: p * 0.1 }; this.push('text', { w: v, text: 'Отравлен', col: '#a5ee5a' }); }
+      if (crit && A.tx.venom || A.weapon.el === 'poison' && chance(35)) { D.fx.poison = { n: 5, d: p * 0.1 }; this.push('text', { w: v, text: 'Отравлен', col: '#a5ee5a' }); }
       if (A.weapon.el === 'frost' && chance(18)) { D.fx.stun = 1; this.push('text', { w: v, text: 'Заморожен!', col: '#9fe8ff' }); }
+      if (chance(A.tx.snare)) { D.fx.snare = { n: v ? 1 : 2 }; this.push('text', { w: v, text: 'Опутан сетью!', col: '#9fe0c8' }); } // герой ходит первым, поэтому на нём сеть должна пережить конец раунда
     }
     // Один ход бойца. Возвращает список событий для анимации.
     act(w, a) {
@@ -430,7 +435,7 @@
       }
       for (const w of [0, 1]) {
         const f = this.f[w];
-        for (const k of ['bleed', 'burn', 'poison', 'weak', 'hold']) {
+        for (const k of ['bleed', 'burn', 'poison', 'weak', 'hold', 'snare']) {
           const e = f.fx[k]; if (!e || this.over) continue;
           if (e.d) this.damage(w, e.d, { src: k, pierce: k !== 'burn' });
           if (--e.n <= 0) delete f.fx[k];

@@ -243,6 +243,23 @@ const S = {
   },
   // Большое оружие против обычного со щитом: те же герои, выровненный бой с чемпионами 4–6. DMG и COST пробуют другие числа.
   // Записи big берутся из G.ARMS, а пока их нет, проба создаётся только в памяти этого процесса
+  // Полные сеты дальних земель против обычных вещей и лучших школ того же уровня, на герое, для которого сет задуман
+  sets(n = 1200) {
+    const F = { knight: [{ str: 4, vit: 3, atk: 2, def: 1 }, 'mace'], wolf: [{ str: 4, vit: 4, atk: 2 }, 'axe'], scorpion: [{ agi: 4, vit: 3, atk: 2, str: 1 }, 'sword'], sea: [{ atk: 4, vit: 3, agi: 2, def: 1 }, 'spear'], praetor: [{ def: 4, vit: 3, str: 3 }, 'mace'], sun: [{ mag: 5, vit: 3, atk: 2 }, 'spear'] };
+    console.log(`Чемпионы городов 5 и 6 в трудных условиях, по ${n} боёв в клетке (±${err(n * 2)} на разницу около ${(1.4 * err(n * 2)).toFixed(1)}). Победы, %; у обычных вещей около 50`); head(['Сет', 'бот', 'обычные вещи', 'школа мурмиллона', 'школа фракийца', '3 вещи сета', 'полный сет', 'полный без особого свойства']);
+    for (const s in F) {
+      if (!mine()) continue; const [build, wt] = F[s], S = G.SETS[s], bk = bank(24, { builds: ['боец'], build, wt }), mage = s === 'sun';
+      const plain = (h) => { const t = G.topTier(h.level); h.worn = {}; for (const k in G.SLOTS) h.armor[k] = t; let x = 7; while (!G.canWield(h, wt, x)) x--; h.weapon = { type: wt, tier: x, up: 3, el: 'fire' }; return h; };
+      const wear = (id, ks) => (h) => { plain(h); const t = G.topTier(h.level); for (const k of ks) if (G.SETS[id].items[k]) h.worn[k] = id + ':' + t; return h; }, ks = Object.keys(G.SLOTS), A = G.ARMS[S.weapon];
+      const full = (h) => { wear(s, ks)(h); h.weapon = { type: A.type, tier: A.tier, up: 3, el: 'fire', v: S.weapon }; return h; };
+      const wall = (b) => (b.f[0].last !== 'guard' && b.dist() <= b.range(1, 'normal') && b.can(0, 'guard') && !b.can(0, 'ult') ? 'guard' : skilled(b)); // щитовик: стойка через ход
+      for (const [bn, ai] of [['средний', middle], ['умелый', skilled], ...(s === 'praetor' ? [['стойка через ход', wall]] : [])]) {
+        hard = [1, 1, 1, 1, 1, 1]; for (const c of [4, 5]) { let a = 0.03, z = 4; for (let i = 0; i < 8; i++) { const x = Math.sqrt(a * z); hard = Object.assign([], hard, { [c]: x }); if (rate(bk, 'champ', c, 300, ai, plain).w < 50) a = x; else z = x; } hard[c] = Math.sqrt(a * z); }
+        const av = (m) => ((rate(bk, 'champ', 4, n, ai, m).w + rate(bk, 'champ', 5, n, ai, m).w) / 2).toFixed(1), top = S.steps[1][1], sp = ['pierce', 'fury', 'venom', 'snare', 'riposte', 'siphon'].find((k) => top[k]);
+        const r = [plain, wear('murm', ks), wear('thraex', ks), wear(s, ['head', 'arms', 'legs']), full].map(av), v = top[sp]; top[sp] = 0; r.push(av(full)); top[sp] = v; row([S.name, bn, ...r]);
+      }
+    }
+  },
   big(n = 1500) {
     if (process.env.DMG) G.BIG.dmg = +process.env.DMG; if (process.env.COST) G.BIG.cost = +process.env.COST;
     console.log(`Урон +${Math.round(G.BIG.dmg * 100)}%, силы ×${G.BIG.cost}, по ${n} боёв в клетке (±${err(n)}). Победы среднего / умелого бота, %`); head(['Герой', 'оружие', 'со щитом', 'большое', 'разница, средний', 'умелый со щитом', 'умелый с большим', 'разница, умелый']);
