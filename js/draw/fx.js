@@ -58,8 +58,8 @@
   };
   // k: 1 в начале взмаха, 0 в конце; a: действие (quick, normal, power, jump, ult)
   G.drawTrail = (c, x, dir, k, weapon, a) => {
-    k = cl(k); if (!k) return; const q = 1 - k, el = weapon.el || (a === 'ult' ? 'ult' : 'steel'), C = EL[el], sp = weapon.type === 'spear', head = cl(q / 0.5), tail = cl((q - 0.3) / 0.7), al = Math.min(1, k * 2.6), big = a === 'ult' ? 1.5 : a === 'power' ? 1.2 : 1;
-    c.save(); c.translate(x, G.GROUND - 148); c.scale(dir, 1); c.lineCap = 'round';
+    k = cl(k); if (!k) return; const q = 1 - k, el = weapon.el || (a === 'ult' ? 'ult' : 'steel'), C = EL[el], sp = weapon.type === 'spear', head = cl(q / 0.5), tail = cl((q - 0.3) / 0.7), al = Math.min(1, k * 2.6), big = a === 'ult' ? 1.5 : a === 'power' ? 1.2 : 1, far = G.twoHand && G.twoHand(weapon) ? 1.18 : 1; // большое оружие чертит дугу шире
+    c.save(); c.translate(x, G.GROUND - 148); c.scale(dir * far, far); c.lineCap = 'round';
     if (sp && a !== 'power' && a !== 'ult' && a !== 'jump' || a === 'quick') { // выпад: клин и линии скорости
       const L0 = 30 + tail * 110, L1 = 80 + head * (sp ? 185 : 115), y = 14; c.globalAlpha = al * 0.9;
       for (const [col, h, d] of [[C[2], 17, 0], [C[1], 11, 9], [C[0], 5, 18]]) { c.fillStyle = col; c.globalAlpha = al * (h === 17 ? 0.45 : 0.9); c.beginPath(); c.moveTo(L0 + d, y); c.quadraticCurveTo((L0 + L1) / 2, y - h, L1 - d * 0.4, y); c.quadraticCurveTo((L0 + L1) / 2, y + h * 0.8, L0 + d, y); c.fill(); }
@@ -72,7 +72,7 @@
       if (a === 'ult') { c.globalAlpha = al * 0.8; c.fillStyle = C[2]; sickle(c, R + 34, 22, a0 + 0.2, a1 - 0.12, 0.5, 5); c.fill(); c.fillStyle = C[0]; sickle(c, R + 32, 9, a0 + 0.3, a1 - 0.14, 0.5, 8); c.fill(); }
       deco(c, el, (s, o) => { const b = a0 + (a1 - a0) * s; return [Math.cos(b) * (R + o), Math.sin(b) * (R + o)]; }, q, al, big);
       if ((a === 'power' || a === 'ult' || a === 'jump') && q > 0.42) { // удар в землю
-        const e = (q - 0.42) / 0.58, X = Math.cos(s1) * R * 0.86, Y = 150; c.globalAlpha = (1 - e) * 0.9; c.strokeStyle = C[1]; c.lineWidth = 7 * (1 - e) + 1; c.beginPath(); c.ellipse(X, Y, (30 + e * 85) * big, (7 + e * 17) * big, 0, 0, 7); c.stroke();
+        const e = (q - 0.42) / 0.58, X = Math.cos(s1) * R * 0.86, Y = 150 / far; c.globalAlpha = (1 - e) * 0.9; c.strokeStyle = C[1]; c.lineWidth = 7 * (1 - e) + 1; c.beginPath(); c.ellipse(X, Y, (30 + e * 85) * big, (7 + e * 17) * big, 0, 0, 7); c.stroke();
         for (let i = 0; i < 9; i++) { const b = -PI + PI * (i + 0.5) / 9, l = (18 + hs(i + 2) * 40) * big; const X0 = X + Math.cos(b) * (18 + e * 60), Y0 = Y + Math.sin(b) * (4 + e * 30); c.fillStyle = i % 2 ? C[0] : C[1]; c.beginPath(); c.moveTo(X0 - Math.sin(b) * 4, Y0 + Math.cos(b) * 4); c.lineTo(X0 + Math.cos(b) * l * (1 - e * 0.5), Y0 + Math.sin(b) * l * (1 - e * 0.5)); c.lineTo(X0 + Math.sin(b) * 4, Y0 - Math.cos(b) * 4); c.fill(); }
       }
     }
