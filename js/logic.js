@@ -1,0 +1,412 @@
+// Чистая логика без DOM: характеристики, бой, ИИ, награды. Запускается и в Node (test/sim.js).
+(function (G) {
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const chance = (p) => Math.random() * 100 < p;
+  Object.assign(G, { clamp, rnd, pick, chance });
+
+  G.weaponDmg = (w) => {
+    const avg = (9 + 3.3 * w.tier) * G.WEAPONS[w.type].dmg * (1 + 0.07 * (w.up || 0));
+    return [Math.round(avg * 0.8), Math.round(avg * 1.2)];
+  };
+  G.armorVal = (slot, t) => (t ? Math.round(G.SLOTS[slot][1] * (0.1 + 0.9 * t)) : 0);
+  G.reqLevel = (t) => (t <= 1 ? 1 : (t - 1) * 3 + 1);
+  G.discount = (h) => 1 - Math.min(0.25, h.stats.cha * 0.01);
+  G.weaponPrice = (t) => 40 + 110 * t;
+  G.armorPrice = (slot, t) => Math.round((25 + 40 * t) * G.SLOTS[slot][1] / 6);
+  G.upgradePrice = (w) => Math.round((40 + 45 * w.tier) * (1 + (w.up || 0) * 0.5));
+  G.enchantPrice = (w) => 150 + 70 * w.tier;
+  G.xpNeed = (l) => 50 + l * 25;
+  G.weaponName = (w) => (w.tr ? G.TROPHIES[w.tr].name : G.WEAPONS[w.type].names[w.tier]) + (w.up ? ' +' + w.up : '');
+
+  // Трофеи: hero.trophies открытые, hero.bought купленные, hero.worn {слот: трофей}, hero.weapon.tr трофейное оружие
+  G.trophyIds = (city, from) => Object.keys(G.TROPHIES).filter((k) => G.TROPHIES[k].city === city && (!from || G.TROPHIES[k].from === from));
+  G.trophyFoe = (id) => { const t = G.TROPHIES[id]; return (t.from === 'semi' ? G.SEMIS : G.CHAMPS)[t.city].name; };
+  G.trophyPrice = (id) => { const t = G.TROPHIES[id]; return Math.round((t.slot === 'weapon' ? G.weaponPrice(t.tier) : G.armorPrice(t.slot, t.tier)) * 1.25); };
+  // Свойства действуют только на героя: у боссов те же вещи уже учтены в характеристиках
+  G.fxOf = (f) => {
+    const o = { st: 0, mp: 0, ar: 0, hp: 0, dmg: 0, crit: 0, acc: 0, dodge: 0, bleed: 0, cheer: 0 }; if (f.champ || f.semi || f.diff != null) return o;
+    for (const id of Object.values(f.worn || {}).concat((f.weapon && f.weapon.tr) || [])) for (const k in (G.TROPHIES[id] || {}).fx) o[k] += G.TROPHIES[id].fx[k];
+    return o;
+  };
+  G.unlock = (h, city, from) => { const n = G.trophyIds(city, from).filter((k) => !h.trophies.includes(k)); h.trophies.push(...n); return n; };
+  // Старые сохранения: трофеи пройденных городов открыты, полубоссов там уже не встретить
+  G.migrateTrophies = (h) => {
+    h.worn = h.worn || {}; h.bought = h.bought || []; h.kept = h.kept || {};
+    if (!h.trophies) { h.trophies = []; for (let i = 0; i < 6; i++) if (h.champion || i < h.city) G.unlock(h, i); }
+    return h;
+  };
+  // Какой бой ждёт в городе: обычный, полубосс (последний перед чемпионом) или чемпион
+  G.stage = (h) => {
+    if (h.champion) return h.wins >= G.WINS_NEEDED ? 'champ' : h.wins === G.WINS_NEEDED - 1 ? 'semi' : 'norm';
+    const met = G.trophyIds(h.city, 'semi').every((k) => h.trophies.includes(k)); return met && h.wins >= G.WINS_NEEDED ? 'champ' : !met && h.wins >= G.WINS_NEEDED - 1 ? 'semi' : 'norm';
+  };
+
+  G.derive = (f) => {
+    const s = f.stats, x = G.fxOf(f);
+    f.maxHp = Math.round((40 + s.vit * 12 + f.level * 6) * (f.hpMul || 1) * (1 + x.hp));
+    f.maxAr = Object.keys(G.SLOTS).reduce((a, k) => a + G.armorVal(k, f.armor[k]), 0) + x.ar;
+    f.maxSt = 70 + s.vit * 3 + f.level + x.st;
+    f.maxMp = 14 + s.mag * 4 + x.mp;
+    return f;
+  };
+
+  G.newHero = (name, look, stats) => ({
+    name, look, stats, level: 1, xp: 0, points: 0, gold: 150, city: 0, wins: 0, totalWins: 0, losses: 0, champion: false,
+    weapon: { type: 'sword', tier: 0, up: 0, el: null }, armor: { head: 0, body: 0, arms: 0, legs: 1, shield: 0 },
+    relics: [], spells: [], potions: 1, trophies: [], bought: [], worn: {}, kept: {},
+  });
+
+  const HAIR = ['#3b2418', '#1c1720', '#a8642c', '#d8b04a', '#7a7a80', '#8e2f1f'];
+  const SKIN = ['#f0c29a', '#e2a878', '#c58a5c', '#96603c', '#6b4128'];
+  G.HAIR = HAIR; G.SKIN = SKIN;
+
+  function spread(level, build) {
+    const st = { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 };
+    const keys = Object.keys(build), sum = keys.reduce((a, k) => a + build[k], 0);
+    const pts = 10 + (level - 1) * 4;
+    keys.forEach((k) => (st[k] += Math.round(pts * build[k] / sum)));
+    return st;
+  }
+  const BUILDS = [
+    { str: 4, vit: 3, atk: 3 }, { atk: 4, agi: 3, str: 3, vit: 2 }, { vit: 4, def: 4, str: 3, atk: 2 }, { mag: 4, vit: 3, atk: 2, str: 2 }, { str: 3, atk: 3, def: 2, vit: 3, agi: 2 },
+  ];
+  // Школа по оружию: облик шлема, повязки и щита, на правила не влияет
+  const bareHead = (e) => { if (e.look.gl === 'retiar') e.worn = { head: 0 }; return e; }; // ретиарий дерётся без шлема, броня в цифрах прежняя
+  const SCHOOL = { sword: ['murm', 'thraex', 'secutor'], axe: ['provoc', 'thraex'], mace: ['murm', 'secutor'], spear: ['hoplo', 'retiar'] };
+  // diff: 0 лёгкий, 1 равный, 2 опасный
+  G.makeEnemy = (hero, diff) => {
+    const level = Math.max(1, hero.level + [-1, 0, 1][diff]);
+    const build = pick(BUILDS);
+    const top = clamp(Math.floor((level - 1) / 3) + 1, 1, 7);
+    const armor = {};
+    for (const k in G.SLOTS) armor[k] = chance([50, 70, 88][diff]) ? Math.max(0, top - (chance(45) ? 1 : 0)) : 0;
+    const relics = [];
+    if (diff && hero.city + diff > 1) relics.push(pick(Object.keys(G.TRAITS)));
+    const w = { type: pick(Object.keys(G.WEAPONS)), tier: clamp(top - (diff === 2 ? 0 : 1), 0, 7), up: 0, el: diff === 2 && level > 6 ? pick(Object.keys(G.ELEMENTS)) : null };
+    const rich = [0.75, 1, 1.5][diff];
+    return G.derive(bareHead({
+      name: pick(G.NAMES) + ' ' + pick(G.NICKS), level, diff, stats: spread(level, build), weapon: w, armor, relics,
+      hpMul: [0.85, 0.95, 1.05][diff] + hero.city * 0.07,
+      spells: build.mag ? (level > 5 ? ['fireball', 'heal'] : ['fireball']) : [], potions: diff === 2 ? 1 : 0,
+      look: { skin: pick(SKIN), hair: Math.floor(rnd(0, 5)), hairCol: pick(HAIR), beard: Math.floor(rnd(0, 3)), scale: rnd(0.95, 1.08), form: 'human', gl: pick(SCHOOL[w.type]), corrupt: hero.city / 5 },
+      gold: Math.round((40 + 30 * level) * rich), xp: Math.round(G.xpNeed(level) * 0.85 * rich),
+    }));
+  };
+  G.makeChampion = (i, endless) => {
+    const c = G.CHAMPS[i], level = i * 4 + (i ? 4 : 3) + (endless || 0), t = clamp(i + 2, 1, 7);
+    return G.derive({
+      name: c.name, say: c.say, level, champ: true, diff: 2, stats: spread(level, c.build), hpMul: [1, 1.5, 1.6, 1.4, 1.6, 1.75][i],
+      weapon: { type: c.wtype, tier: clamp(i + 1, 0, 7), up: 1, el: c.el || null, tr: c.tr },
+      armor: { head: i === 5 ? 0 : t, body: t, arms: t - 1, legs: t, shield: c.wtype === 'spear' ? 0 : t - 1 },
+      relics: c.relics.slice(), spells: c.spells.slice(), potions: 1, look: c.look, worn: c.worn,
+      gold: 200 + 140 * (i + 1) + (endless || 0) * 60, xp: Math.round(G.xpNeed(level) * 1.5),
+    });
+  };
+
+  // Полубосс: сильнее обычного бойца, слабее чемпиона
+  G.makeSemi = (i, endless) => {
+    const c = G.SEMIS[i], level = i * 4 + (i ? 3 : 2) + (endless || 0), t = clamp(Math.floor((level - 1) / 3) + 1, 1, 7);
+    return G.derive({
+      name: c.name, say: c.say, lose: c.lose, school: c.school, level, semi: true, diff: 1, stats: spread(level, c.build), hpMul: [0.85, 1.3, 0.9, 1.35, 0.95, 1.75][i],
+      weapon: { type: c.wtype, tier: clamp(t - 1, 1, 7), up: 0, el: c.el || null, tr: c.tr },
+      armor: { head: c.look.gl === 'retiar' ? 0 : t, body: t - 1, arms: t, legs: t, shield: c.wtype === 'axe' || c.look.gl === 'retiar' ? 0 : t },
+      relics: c.relics.slice(), spells: [], potions: 1, look: Object.assign({}, c.look, { form: 'human', corrupt: i / 5 }), worn: c.worn,
+      gold: Math.round((40 + 30 * level) * 1.5), xp: Math.round(G.xpNeed(level) * 0.95),
+    });
+  };
+
+  G.ACTIONS = {
+    back: { name: 'Отойти', icon: '⬅️', cost: 5 },
+    fwd: { name: 'Шаг', icon: '➡️', cost: 5 },
+    jump: { name: 'Рывок', icon: '💨', cost: 16, base: 74, mul: 0.8 },
+    quick: { name: 'Быстрый', icon: '🗡️', cost: 8, base: 88, mul: 0.65 },
+    normal: { name: 'Удар', icon: '⚔️', cost: 14, base: 76, mul: 1 },
+    power: { name: 'Мощный', icon: '🔨', cost: 24, base: 60, mul: 1.65 },
+    kick: { name: 'Пинок', icon: '🦶', cost: 10, base: 84, mul: 0.25 },
+    guard: { name: 'Стойка', icon: '🛡️', cost: 6 },
+    jav: { name: 'Дротик', icon: '🎯', cost: 9, base: 74, mul: 0.7 },
+    taunt: { name: 'Насмешка', icon: '🗯️', cost: 4 },
+    rest: { name: 'Отдых', icon: '💤', cost: 0 },
+    potion: { name: 'Зелье', icon: '🧪', cost: 0 },
+    ult: { name: 'РЁВ ТОЛПЫ', icon: '🏟️', cost: 0, mul: 2.4 },
+  };
+  for (const k in G.SPELLS) G.ACTIONS[k] = { name: G.SPELLS[k][0], icon: G.SPELLS[k][2], cost: 0, mp: G.SPELLS[k][1], spell: true };
+  const MELEE = ['jump', 'quick', 'normal', 'power', 'kick', 'ult'];
+  const MAXC = 10;
+
+  class Battle {
+    constructor(hero, enemy, city) {
+      const prep = (f, pos, dir) => {
+        G.derive(f);
+        return Object.assign({}, f, { hp: f.maxHp, ar: f.maxAr, st: f.maxSt, mp: f.maxMp, pos, dir, fx: {}, guard: false, tx: G.fxOf(f), jav: 2 + (f.relics.includes('quiver') ? 3 : 0), last: null, revived: false });
+      };
+      this.f = [prep(hero, 2, 1), prep(enemy, 8, -1)];
+      this.city = city; this.round = 1; this.zones = null; this.over = null; this.gift = false;
+      this.crowd = this.has(0, 'idol') ? 45 : 10;
+      this.ev = [];
+      this.intent = this.decide(1);
+    }
+    has(w, r) { return this.f[w].relics.includes(r); }
+    dist() { return Math.abs(this.f[0].pos - this.f[1].pos); }
+    reach(w, kind) { return kind === 'kick' ? 1 : G.WEAPONS[this.f[w].weapon.type].reach; }
+    // Дальность с учётом подшага: удар достаёт и врага, стоящего чуть поодаль
+    range(w, a) { return this.reach(w, a) + ({ quick: 2, normal: 2, power: 1, kick: 1 }[a] || 0); }
+    cost(w, a) { return Math.round(G.ACTIONS[a].cost * (1 + this.f[w].level * 0.025)); }
+    jumpRange(w) { return 5 + (this.has(w, 'wind') ? 1 : 0); }
+    stepRange(w) { return 2 + (this.f[w].stats.agi >= 15 ? 1 : 0) + (this.has(w, 'wind') ? 1 : 0); }
+    can(w, a) {
+      const f = this.f[w], d = this.dist(), A = G.ACTIONS[a];
+      if (f.st < this.cost(w, a) || (A.mp && f.mp < A.mp)) return false;
+      if (A.spell) return f.spells.includes(a) && (a !== 'heal' || f.hp < f.maxHp);
+      switch (a) {
+        case 'fwd': return d > 1;
+        case 'back': return f.dir > 0 ? f.pos > 0 : f.pos < MAXC;
+        case 'jump': return d > this.range(w, 'normal') && d <= this.reach(w) + this.jumpRange(w);
+        case 'quick': case 'normal': case 'power': case 'kick': return d <= this.range(w, a);
+        case 'jav': return f.jav > 0 && d >= 2;
+        case 'potion': return f.potions > 0 && f.hp < f.maxHp;
+        case 'ult': return w === 0 && this.crowd >= 100;
+      }
+      return true;
+    }
+    hit(w, a) {
+      const A = this.f[w], D = this.f[1 - w], x = A.stats.atk, y = (D.stats.def + D.stats.agi) / 2;
+      if (a === 'ult') return 100;
+      return Math.round(clamp(G.ACTIONS[a].base + 40 * (x - y) / (x + y + 6) - (A.fx.weak ? 15 : 0) + A.tx.acc - D.tx.dodge, 10, 97));
+    }
+    push(t, o) {
+      const s = this.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: f.guard, fx: Object.keys(f.fx) }));
+      this.ev.push(Object.assign({ t, snap: s, crowdNow: this.crowd }, o));
+    }
+    cheer(n) {
+      if (n > 0) n *= (1 + Math.min(0.8, this.f[0].stats.cha * 0.03)) * (this.city.loud ? 1.5 : 1) * (1 + this.f[0].tx.cheer);
+      this.crowd = clamp(this.crowd + n, 0, 100);
+    }
+    damage(w, amount, o = {}) {
+      const f = this.f[w];
+      amount = Math.max(1, Math.round(amount));
+      let toAr = 0;
+      if (!o.pierce) {
+        const share = this.has(w, 'iron') ? 0.9 : 0.7;
+        const want = amount * share * (o.crush ? 1.7 : 1);
+        toAr = Math.min(f.ar, Math.round(want));
+        amount = Math.max(0, Math.round(amount - toAr / (o.crush ? 1.7 : 1)));
+      }
+      f.ar -= toAr; f.hp = Math.max(0, f.hp - amount);
+      this.push('dmg', { w, hp: amount, ar: toAr, crit: o.crit, src: o.src || 'hit' });
+      if (f.hp <= 0) {
+        if (this.has(w, 'phoenix') && !f.revived) {
+          f.revived = true; f.hp = Math.round(f.maxHp * 0.35); f.fx = {};
+          this.push('text', { w, text: 'ФЕНИКС!', col: '#ffb02a', big: true });
+        } else if (!this.over) { this.over = w === 0 ? 'lose' : 'win'; this.push('ko', { w }); }
+      }
+      return amount + toAr;
+    }
+    heal(w, n) {
+      const f = this.f[w]; n = Math.min(f.maxHp - f.hp, Math.round(n));
+      if (n > 0) { f.hp += n; this.push('heal', { w, n }); }
+    }
+    knock(w, n) {
+      const f = this.f[w], from = f.pos;
+      if (this.city.ice) n++;
+      let hitEdge = false;
+      for (let i = 0; i < n; i++) {
+        const p = f.pos - f.dir;
+        if (p < 0 || p > MAXC) { hitEdge = true; break; }
+        f.pos = p;
+      }
+      this.push('knock', { w, from, to: f.pos });
+      if (this.city.edge && (hitEdge || f.pos === 0 || f.pos === MAXC) && !this.over) {
+        if (w === 1) this.cheer(18);
+        this.push('text', { w, text: this.city.edge.toUpperCase() + '!', col: this.city.edgeCol, big: true });
+        this.damage(w, f.maxHp * 0.11, { src: 'edge', pierce: true });
+      }
+    }
+    base(w) {
+      const f = this.f[w], [a, b] = G.weaponDmg(f.weapon);
+      return rnd(a, b) * (1 + f.tx.dmg) * (1 + f.stats.str * 0.06) * (this.has(w, 'rage') && f.hp < f.maxHp * 0.35 ? 1.4 : 1);
+    }
+    soak(w) { const d = this.f[w].stats.def; return 1 - d / (d + 70); }
+    strike(w, a) {
+      const A = this.f[w], v = 1 - w, D = this.f[v], W = G.WEAPONS[A.weapon.type], melee = a !== 'jav';
+      if (!chance(this.hit(w, a))) {
+        this.push('attack', { w, a, res: 'miss' });
+        this.push('text', { w: v, text: 'Мимо!', col: '#fff' });
+        if (w === 0) this.cheer(-3); else this.cheer(3);
+        return;
+      }
+      const crit = a !== 'kick' && chance(5 + W.crit + Math.min(20, A.stats.atk * 0.5) + (this.has(w, 'eye') ? 12 : 0) + A.tx.crit);
+      let dmg = this.base(w) * G.ACTIONS[a].mul * (crit ? 1.6 : 1) * this.soak(v);
+      if (a === 'kick' && this.has(w, 'boot')) dmg *= 2;
+      let counter = false, broken = false, blocked = false;
+      if (D.guard && a !== 'ult') {
+        if (a === 'kick') { broken = true; D.guard = false; }
+        else {
+          blocked = true;
+          dmg *= a === 'power' ? 0.2 : 0.4;
+          counter = melee && this.dist() <= this.reach(v) && (a === 'power' || this.has(v, 'mirror'));
+        }
+      }
+      this.push('attack', { w, a, res: blocked ? 'block' : 'hit', crit });
+      const dealt = this.damage(v, dmg, { crit, crush: melee && a !== 'kick' && A.weapon.type === 'mace' });
+      if (w === 0) this.cheer(blocked ? 1 : crit ? 14 : { quick: 5, normal: 7, power: 13, kick: 6, jump: 9, jav: 6, ult: 0 }[a]);
+      if (this.over) return;
+      if (melee && a !== 'kick' && this.has(w, 'vamp')) this.heal(w, dealt * 0.12);
+      if (melee && this.has(v, 'thorns')) { this.damage(w, dealt * 0.2, { src: 'thorns' }); if (this.over) return; }
+      if (broken) { D.fx.stun = 1; this.push('text', { w: v, text: 'Стойка сломана!', col: '#ffd23c', big: true }); if (w === 0) this.cheer(12); }
+      if (!blocked && a !== 'kick') this.procs(w, v, melee);
+      if (a === 'kick' || a === 'ult') this.knock(v, a === 'ult' ? 2 : 2 + (this.has(w, 'boot') ? 1 : 0));
+      else if (a === 'power' && !blocked) this.knock(v, 1);
+      if (counter && !this.over) {
+        this.push('text', { w: v, text: 'КОНТРУДАР!', col: '#7fe3ff', big: true });
+        this.push('attack', { w: v, a: 'quick', res: 'hit' });
+        A.st = Math.max(0, A.st - 18);
+        if (v === 0) this.cheer(18);
+        this.damage(w, this.base(v) * 0.85 * this.soak(w), { crush: D.weapon.type === 'mace' });
+      }
+    }
+    procs(w, v, melee) {
+      const A = this.f[w], D = this.f[v], p = this.base(w);
+      if (melee && A.weapon.type === 'axe' && chance(30 + A.tx.bleed)) { D.fx.bleed = { n: 3, d: p * 0.14 }; this.push('text', { w: v, text: 'Кровотечение', col: '#ff5a5a' }); }
+      if (!melee) return;
+      if (A.weapon.el === 'fire' && chance(35)) { D.fx.burn = { n: 3, d: p * 0.16 }; this.push('text', { w: v, text: 'Горит!', col: '#ff9a3a' }); }
+      if (A.weapon.el === 'poison' && chance(35)) { D.fx.poison = { n: 5, d: p * 0.1 }; this.push('text', { w: v, text: 'Отравлен', col: '#a5ee5a' }); }
+      if (A.weapon.el === 'frost' && chance(18)) { D.fx.stun = 1; this.push('text', { w: v, text: 'Заморожен!', col: '#9fe8ff' }); }
+    }
+    // Один ход бойца. Возвращает список событий для анимации.
+    act(w, a) {
+      this.ev = [];
+      const f = this.f[w], v = 1 - w, foe = this.f[v], A = G.ACTIONS[a];
+      f.guard = false;
+      f.st -= this.cost(w, a);
+      if (A.mp) f.mp -= A.mp;
+      const step = (n) => { const from = f.pos; for (let i = 0; i < n && this.dist() > 1; i++) f.pos += f.dir; return from; };
+      if (w === 0 && f.last === a && a !== 'fwd') { this.cheer(-7); this.push('text', { w, text: 'Толпе скучно…', col: '#c9b8a0' }); }
+      switch (a) {
+        case 'fwd': { const from = step(this.stepRange(w)); this.push('move', { w, from, to: f.pos }); break; }
+        case 'back': {
+          const from = f.pos; f.pos = clamp(f.pos - f.dir * this.stepRange(w), 0, MAXC);
+          if (w === 0) this.cheer(-5);
+          this.push('move', { w, from, to: f.pos, back: true });
+          if (this.city.edge && (f.pos === 0 || f.pos === MAXC)) this.damage(w, f.maxHp * 0.06, { src: 'edge', pierce: true });
+          break;
+        }
+        case 'ult': case 'jump': {
+          const from = f.pos, r = this.reach(w);
+          while (this.dist() > r) f.pos += f.dir;
+          if (from !== f.pos) this.push('move', { w, from, to: f.pos, jump: true });
+          if (a === 'ult') { this.crowd = 15; f.st = Math.min(f.maxSt, f.st + f.maxSt * 0.4); this.push('ult', { w }); }
+          this.strike(w, a); break;
+        }
+        case 'quick': case 'normal': case 'power': case 'kick': {
+          const from = f.pos, r = this.reach(w, a);
+          for (let i = this.range(w, a) - r; i > 0 && this.dist() > r; i--) f.pos += f.dir;
+          if (from !== f.pos) this.push('move', { w, from, to: f.pos });
+          if (this.dist() > this.reach(w, a)) {
+            this.push('attack', { w, a, res: 'miss' }); this.push('text', { w, text: 'В пустоту!', col: '#fff' });
+            if (w === 1) this.cheer(8);
+          } else this.strike(w, a);
+          break;
+        }
+        case 'jav': f.jav--; this.push('shoot', { w, kind: 'jav' }); this.strike(w, 'jav'); break;
+        case 'guard': f.guard = true; this.push('guard', { w }); break;
+        case 'rest': f.st = Math.min(f.maxSt, f.st + f.maxSt * 0.5); if (w === 0) this.cheer(-4); this.push('rest', { w }); break;
+        case 'potion': f.potions--; this.push('potion', { w }); this.heal(w, f.maxHp * 0.4); break;
+        case 'taunt': {
+          this.push('taunt', { w, text: pick(G.TAUNTS) });
+          if (w === 0) this.cheer(12);
+          if (chance(clamp(55 + (f.stats.cha - foe.stats.cha) * 4, 20, 95))) { foe.fx.weak = { n: 3 }; foe.st = Math.max(0, foe.st - 10); this.push('text', { w: v, text: 'Вне себя! −15% точности', col: '#ffb0e0' }); }
+          break;
+        }
+        case 'heal': this.push('cast', { w, a }); this.heal(w, 14 + f.stats.mag * 4); break;
+        default: { // боевые заклинания
+          this.push('cast', { w, a });
+          const pow = { fireball: 7 + f.stats.mag * 2.6, ice: 4 + f.stats.mag * 1.4, bolt: 10 + f.stats.mag * 3.2 }[a] * rnd(0.85, 1.15);
+          this.damage(v, pow * (foe.guard ? 0.7 : 1), { src: a, pierce: a === 'bolt' });
+          if (w === 0) this.cheer(9);
+          if (this.over) break;
+          if (a === 'fireball') foe.fx.burn = { n: 3, d: pow * 0.12 };
+          if (a === 'ice') { foe.fx.stun = 1; this.push('text', { w: v, text: 'Скован льдом!', col: '#9fe8ff' }); }
+        }
+      }
+      f.last = a;
+      f.st = Math.max(0, f.st);
+      if (w === 0 && !this.over && !this.gift && this.crowd >= 60) {
+        this.gift = true;
+        if (f.hp < f.maxHp * 0.7) { this.push('gift', { w, text: 'Толпа бросает вам жареную курицу!' }); this.heal(0, f.maxHp * 0.18); }
+        else { f.st = f.maxSt; f.jav++; this.push('gift', { w, text: 'Толпа бросает дротик и флягу: силы восстановлены!' }); }
+      }
+      return this.ev;
+    }
+    enemyTurn() {
+      const f = this.f[1];
+      if (f.fx.stun) { delete f.fx.stun; f.guard = false; this.ev = []; this.push('stun', { w: 1 }); return this.ev; }
+      let a = this.intent;
+      // От мощного удара можно уйти шагом назад: замах уже не остановить.
+      if (!(a === 'power' && f.st >= this.cost(1, a)) && !this.can(1, a)) a = this.decide(1);
+      return this.act(1, a);
+    }
+    // Проверка в начале хода игрока: true, если ход пропущен
+    heroStunned() {
+      if (!this.f[0].fx.stun) return null;
+      delete this.f[0].fx.stun; this.f[0].guard = false; this.ev = []; this.push('stun', { w: 0 }); return this.ev;
+    }
+    endRound() {
+      this.ev = [];
+      if (this.zones && !this.over) {
+        this.push('zone', { cells: this.zones });
+        const z = this.zones; this.zones = null;
+        for (const w of [1, 0]) if (!this.over && z.includes(this.f[w].pos)) {
+          if (w === 1) this.cheer(15);
+          this.damage(w, this.f[w].maxHp * 0.12, { src: 'zone', pierce: true });
+        }
+      } else if (this.city.zone && this.round % 3 === 2 && !this.over) {
+        const c = this.f[pick([0, 1])].pos;
+        this.zones = [c - 1, c, c + 1].filter((x) => x >= 0 && x <= MAXC);
+        this.push('warn', { cells: this.zones });
+      }
+      for (const w of [0, 1]) {
+        const f = this.f[w];
+        for (const k of ['bleed', 'burn', 'poison', 'weak']) {
+          const e = f.fx[k]; if (!e || this.over) continue;
+          if (e.d) this.damage(w, e.d, { src: k, pierce: k !== 'burn' });
+          if (--e.n <= 0) delete f.fx[k];
+        }
+        f.st = Math.min(f.maxSt, f.st + 4); f.mp = Math.min(f.maxMp, f.mp + (this.has(w, 'lotus') ? 7 : 1));
+      }
+      this.round++;
+      if (!this.over) this.intent = this.decide(1);
+      this.push('sync', {});
+      return this.ev;
+    }
+    decide(w) {
+      const f = this.f[w], foe = this.f[1 - w], d = this.dist(), o = {};
+      const edge = this.city.edge && (foe.dir > 0 ? foe.pos <= 2 : foe.pos >= MAXC - 2);
+      if (d > this.reach(w)) { o.fwd = 2.5; o.jump = 3; o.quick = 2; o.normal = 3; o.power = 1.5; o.guard = d <= this.range(1 - w, 'normal') && f.last !== 'guard' ? 1.5 : 0; o.jav = 2.5; o.taunt = 0.5; }
+      else { o.quick = 3; o.normal = 4.5; o.power = 3; o.kick = edge ? 4 : 1.2; o.guard = f.last === 'guard' ? 0 : 1.8; o.taunt = 0.4; }
+      if (this.zones && this.zones.includes(f.pos)) { o.back = 4; o.fwd = (o.fwd || 0) + 3; }
+      if (f.st < f.maxSt * 0.3) o.rest = 5;
+      if (f.hp < f.maxHp * 0.35) { o.potion = 6; o.heal = 6; }
+      o.fireball = 2.5; o.ice = 2; o.bolt = 2.5;
+      const list = Object.keys(o).filter((a) => o[a] > 0 && this.can(w, a));
+      if (!list.length) return 'rest';
+      let r = Math.random() * list.reduce((s, a) => s + o[a], 0);
+      for (const a of list) if ((r -= o[a]) <= 0) return a;
+      return list[0];
+    }
+  }
+  G.Battle = Battle; G.MELEE = MELEE;
+
+  G.rewards = (hero, enemy, crowd, mercy) => ({
+    gold: Math.round(enemy.gold * (1 + crowd / 250) * (hero.relics.includes('midas') ? 1.25 : 1) * (mercy ? 1 : 1.3)),
+    xp: Math.round(enemy.xp * (hero.relics.includes('scholar') ? 1.2 : 1) * (mercy ? 1.3 : 1)),
+  });
+  G.addXp = (h, n) => {
+    let ups = 0; h.xp += n;
+    while (h.xp >= G.xpNeed(h.level)) { h.xp -= G.xpNeed(h.level); h.level++; h.points += 4; ups++; }
+    return ups;
+  };
+  G.WINS_NEEDED = 3;
+})(globalThis.G);

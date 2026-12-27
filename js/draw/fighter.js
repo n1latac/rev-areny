@@ -1,0 +1,844 @@
+// Персонажи: анатомия, лица, броня, порча, чемпионы, иконки брони.
+// Боец рисуется в общий offscreen-слой, затем по силуэту проходит тёплый и холодный контровой свет.
+// Свет справа сверху в координатах экрана: у бойца, смотрящего влево (dir = -1), освещена спина.
+(function (G) {
+  const { PI } = G.D, lerp = G.lerp, TAU = PI * 2, H = PI / 2;
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), hyp = Math.hypot, sin = Math.sin, cos = Math.cos;
+  // Текущее состояние рисования: контекст, вектор света в локальных координатах, время, запаздывание ткани и волос
+  let c, lx = 0.8, ly = -0.6, T = 0, S = null;
+
+  // ---------- Цвет ----------
+  const memo = (fn) => { const m = new Map(); return (...a) => { const k = a.join('|'); let v = m.get(k); if (v === undefined) { if (m.size > 600) m.clear(); m.set(k, (v = fn(...a))); } return v; }; };
+  const ch = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+  const mx = memo((a, b, t) => { const p = ch(a), q = ch(b); return '#' + p.map((v, i) => Math.round(lerp(v, q[i], t)).toString(16).padStart(2, '0')).join(''); });
+  const SHD = '#2a1b3d', SUN = '#ffe2ad';
+  // Палитра формы: блик, свет, полутон, тень, глубокая тень, контур, холодный рефлекс
+  const pal = memo((h) => ({ hi: mx(h, '#fff3d8', 0.6), l: mx(h, SUN, 0.32), m: h, s: mx(h, SHD, 0.4), d: mx(h, SHD, 0.66), ln: mx(h, '#170b1c', 0.8), rx: mx(mx(h, SHD, 0.35), '#8a96ea', 0.4) }));
+  const matPal = memo((t) => { if (TP[t]) return TP[t]; const m = G.MATERIALS[t] || G.MATERIALS[4]; return { hi: mx(m[1], '#ffffff', 0.45), l: m[1], m: m[0], s: mx(m[2], SHD, 0.15), d: mx(m[2], SHD, 0.55), ln: mx(m[2], '#120a1a', 0.68), rx: mx(m[2], '#8a96ea', 0.45), t: m[3] }; });
+  const metPal = memo((h, l, d, t) => ({ hi: mx(l, '#ffffff', 0.5), l, m: h, s: mx(d, SHD, 0.15), d: mx(d, SHD, 0.55), ln: mx(d, '#120a1a', 0.7), rx: mx(d, '#8a96ea', 0.45), t: t || l }));
+  const IRON = metPal('#7d858c', '#c2cad1', '#444a54', '#b5653a'), GOLD = metPal('#dba62c', '#ffe58a', '#85570f', '#a3162a'), BRASS = metPal('#b98a45', '#ecc987', '#64451c'), ICEM = metPal('#6f9cc4', '#d7efff', '#32548a', '#dff6ff'), SOOT = metPal('#55505c', '#a8a0ac', '#28242f', '#ff5a1f'), SEA = metPal('#a9803f', '#e8cd8a', '#4f4a2c', '#4a9a84'), VIP = metPal('#5f8a5a', '#cfe39a', '#28483a', '#d9b04a');
+  // Палитры именного снаряжения: чемпионы и полубоссы
+  const TP = { boar: IRON, hook: SEA, frost: ICEM, cobra: GOLD, forge: SOOT, laurel: GOLD, net: SEA, viper: VIP, stove: SOOT };
+  const lvl = (v) => (typeof v === 'string' ? 4 : v || 0);
+  const LEATHER = '#7a4a28', BONE = '#d8c8a2', EMB = '#ff5a1f', HOT = '#ffc04a';
+
+  // ---------- Пути ----------
+  const pc = new Map();
+  const P = (s) => { let p = pc.get(s); if (!p) pc.set(s, (p = new Path2D(s))); return p; };
+  // Гладкая кривая через точки
+  function sm(a, open) {
+    const p = new Path2D(), n = a.length, g = (i) => (open ? a[clamp(i, 0, n - 1)] : a[(i + n) % n]); p.moveTo(a[0][0], a[0][1]);
+    for (let i = 0; i < (open ? n - 1 : n); i++) { const q = g(i - 1), r = g(i), s = g(i + 1), t = g(i + 2); p.bezierCurveTo(r[0] + (s[0] - q[0]) / 6, r[1] + (s[1] - q[1]) / 6, s[0] - (t[0] - r[0]) / 6, s[1] - (t[1] - r[1]) / 6, s[0], s[1]); }
+    if (!open) p.closePath(); return p;
+  }
+  const poly = (a) => { const p = new Path2D(); a.forEach((q, i) => (i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1]))); p.closePath(); return p; };
+  // Локальная система координат; свет поворачивается вместе с ней
+  function fr(x, y, r, sx, sy, fn) {
+    const ox = lx, oy = ly, C = cos(r), Q = sin(r); c.save(); c.translate(x, y); if (r) c.rotate(r); if (sx !== 1 || sy !== 1) c.scale(sx, sy);
+    lx = (ox * C + oy * Q) * Math.sign(sx); ly = (-ox * Q + oy * C) * Math.sign(sy); fn(); lx = ox; ly = oy; c.restore();
+  }
+
+  // ---------- Кисти ----------
+  // Живой контур: толще со стороны тени, тоньше на свету
+  function ink(p, pl, w = 1.7) { c.save(); c.translate(-lx * w * 0.55, -ly * w * 0.55); c.strokeStyle = pl.ln; c.lineWidth = w * 2; c.lineJoin = 'round'; c.stroke(p); c.restore(); }
+  // Серповидная полоса внутри формы: форма минус она же со сдвигом
+  function cres(p, x, y, col, a) { const q = new Path2D(); q.rect(-500, -500, 1000, 1000); q.addPath(p, { a: 1, b: 0, c: 0, d: 1, e: x, f: y }); c.globalAlpha = a; c.fillStyle = col; c.fill(q, 'evenodd'); }
+  function shadeIn(p, pl, k, fn) {
+    c.save(); c.clip(p);
+    cres(p, lx * k * 1.7, ly * k * 1.7, pl.s, 0.5); cres(p, lx * k * 0.85, ly * k * 0.85, pl.s, 0.75); cres(p, lx * k * 0.34, ly * k * 0.34, pl.rx, 0.75);
+    cres(p, -lx * k * 0.55, -ly * k * 0.55, pl.l, 0.75); c.globalAlpha = 1; if (fn) fn(); c.restore();
+  }
+  // Матовая форма: кожа, ткань, дерево
+  function form(p, pl, k = 5, w = 1.7, fn) { if (w) ink(p, pl, w); c.fillStyle = pl.m; c.fill(p); shadeIn(p, pl, k, fn); }
+  // Металл: полосы отражений поперёк света, r радиус формы вокруг (x, y)
+  function met(p, pl, r = 14, x = 0, y = 0, w = 1.7, fn) {
+    ink(p, pl, w); const g = c.createLinearGradient(x + lx * r, y + ly * r, x - lx * r, y - ly * r);
+    g.addColorStop(0, pl.l); g.addColorStop(0.16, pl.hi); g.addColorStop(0.3, pl.l); g.addColorStop(0.46, pl.m); g.addColorStop(0.7, pl.s); g.addColorStop(0.86, pl.d); g.addColorStop(1, pl.rx);
+    c.fillStyle = g; c.fill(p); c.save(); c.clip(p); cres(p, lx * 1.6, ly * 1.6, pl.rx, 0.7); cres(p, -lx * 1.5, -ly * 1.5, pl.hi, 0.85); c.globalAlpha = 1; if (fn) fn(); c.restore();
+  }
+  // Мазок с утончением к концам: x0, y0, контрольная точка, x1, y1, толщина
+  const brush = (q, a, w) => { const [x0, y0, cx, cy, x1, y1] = a, dx = x1 - x0, dy = y1 - y0, l = hyp(dx, dy) || 1, k = a[6] || w, nx = (-dy / l) * k, ny = (dx / l) * k; q.moveTo(x0, y0); q.quadraticCurveTo(cx + nx, cy + ny, x1, y1); q.quadraticCurveTo(cx - nx, cy - ny, x0, y0); };
+  function br(col, w, list, a = 1) { const q = new Path2D(); for (const s of list) brush(q, s, w); c.globalAlpha = a; c.fillStyle = col; c.fill(q); c.globalAlpha = 1; }
+  function line(p, col, w = 1.5, a = 1) { c.globalAlpha = a; c.strokeStyle = col; c.lineWidth = w; c.lineCap = c.lineJoin = 'round'; c.stroke(typeof p === 'string' ? P(p) : p); c.globalAlpha = 1; }
+  function fill(p, col, a = 1) { c.globalAlpha = a; c.fillStyle = col; c.fill(typeof p === 'string' ? P(p) : p); c.globalAlpha = 1; }
+  const dot = (x, y, r, col, a = 1) => { c.globalAlpha = a; c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); c.globalAlpha = 1; };
+  function rivets(l, pl, r = 1.5) { for (const [x, y] of l) { dot(x - lx * 0.6, y - ly * 0.6, r + 0.7, pl.ln); dot(x, y, r, pl.l); dot(x + lx * r * 0.35, y + ly * r * 0.35, r * 0.45, pl.hi); } }
+  // Царапины и потёртости, детерминированные
+  function wear(n, seed, x, y, w, h, col, a = 0.5) { const q = new Path2D(); let s = seed * 7919 + 13; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; for (let i = 0; i < n; i++) { const X = x + r() * w, Y = y + r() * h, L = 2 + r() * 6, A = r() * 3; brush(q, [X, Y, X + cos(A) * L * 0.5, Y + sin(A) * L * 0.5, X + cos(A) * L, Y + sin(A) * L], 0.7); } c.globalAlpha = a; c.fillStyle = col; c.fill(q); c.globalAlpha = 1; }
+  function specks(n, seed, x, y, w, h, col, a, R = 1.2) { c.globalAlpha = a; c.fillStyle = col; c.beginPath(); let s = seed * 104729 + 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; for (let i = 0; i < n; i++) { const X = x + r() * w, Y = y + r() * h, z = R * (0.4 + r()); c.moveTo(X + z, Y); c.arc(X, Y, z, 0, TAU); } c.fill(); c.globalAlpha = 1; }
+  const glowSp = memo((col) => { const k = document.createElement('canvas'); k.width = k.height = 64; const x = k.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32), [r, v, b] = ch(col); g.addColorStop(0, `rgba(${r},${v},${b},1)`); g.addColorStop(0.35, `rgba(${r},${v},${b},.45)`); g.addColorStop(1, `rgba(${r},${v},${b},0)`); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return k; });
+  const glow = (x, y, r, col, a = 1) => { c.save(); c.globalAlpha = a; c.globalCompositeOperation = 'lighter'; c.drawImage(glowSp(col), x - r, y - r, r * 2, r * 2); c.restore(); };
+  const pulse = (o = 0) => 0.78 + 0.22 * sin(T / 260 + o);
+  // Раскалённая трещина
+  function crack(s, w = 1.6, col = EMB, hot = HOT) { const p = typeof s === 'string' ? P(s) : s; line(p, '#17101f', w * 2.6, 0.8); line(p, col, w * 1.5); line(p, hot, w * 0.6, pulse()); }
+  // Рог или шип: x, y основание, a угол, L длина, w ширина, b изгиб
+  function horn(x, y, a, L, w, b, pl = pal(BONE), rings = 5) {
+    const A = [], B = [], C = []; let X = x, Y = y, t = a; const n = 8;
+    for (let i = 0; i <= n; i++) { const k = i / n, r = w * (1 - Math.pow(k, 1.25)) * 0.5, nx = -sin(t) * r, ny = cos(t) * r; A.push([X + nx, Y + ny]); B.unshift([X - nx, Y - ny]); C.push([X, Y, nx, ny]); X += (cos(t) * L) / n; Y += (sin(t) * L) / n; t += b / n; }
+    form(sm(A.concat(B)), pl, w * 0.3, 1.5, () => { for (let i = 1; i < Math.min(rings, 8); i++) { const q = C[i]; br(pl.d, 0.9, [[q[0] + q[2], q[1] + q[3], q[0] + 2, q[1] + 1, q[0] - q[2], q[1] - q[3]]], 0.7); } });
+  }
+  // Пряди: [x, y, угол, длина, ширина, изгиб]; sw влияние движения
+  function locks(list, pl, sw = 1, w = 1.4) {
+    const q = new Path2D(), hl = new Path2D(), L = S ? S.dyn : { hx: 0, hy: 0 };
+    list.forEach(([x, y, a, l, W, b = 0], i) => {
+      const k = (l / 40) * sw, wx = L.hx * k * 20 + sin(T / 430 + i * 0.7) * k * 1.8, wy = L.hy * k * 9, a2 = a + b, mxx = x + cos(a) * l * 0.55, my = y + sin(a) * l * 0.55, ex = mxx + cos(a2) * l * 0.5 + wx, ey = my + sin(a2) * l * 0.5 + wy, nx = -sin(a) * W * 0.5, ny = cos(a) * W * 0.5, qx = mxx + wx * 0.3, qy = my + wy * 0.3;
+      const u = cos(a) * W * 0.45, v = sin(a) * W * 0.45; q.moveTo(x - u, y - v); q.quadraticCurveTo(x + nx, y + ny, x + nx + u, y + ny + v); q.quadraticCurveTo(qx + nx * 1.2, qy + ny * 1.2, ex, ey); q.quadraticCurveTo(qx - nx * 1.2, qy - ny * 1.2, x - nx + u, y - ny + v); q.quadraticCurveTo(x - nx, y - ny, x - u, y - v); q.closePath();
+      hl.moveTo(x, y); hl.quadraticCurveTo(qx + lx * W * 0.12, qy + ly * W * 0.12, (qx + ex) / 2, (qy + ey) / 2);
+    });
+    ink(q, pl, w); c.fillStyle = pl.m; c.fill(q); shadeIn(q, pl, 2.4); line(hl, pl.l, 1.1, 0.75);
+  }
+  // ---------- Голова ----------
+  // Система координат головы: центр (0,0), череп примерно -30..31 по x, -46..32 по y, взгляд вправо в три четверти
+  const HEAD = [[-19, 22], [-24, 8], [-29, -10], [-26, -31], [-9, -45], [11, -45], [24, -35], [29, -20], [27.5, -9], [30, 1], [28, 15], [22, 29], [10, 33], [-4, 29], [-13, 17]];
+  const seedOf = (k) => { let n = 7; for (const s of (k.skin || '') + (k.hairCol || '') + (k.hair | 0) + (k.beard | 0)) n = (n * 31 + s.charCodeAt(0)) % 9973; return n; };
+  // Глаз: g цвет свечения или null
+  function eye(x, y, w, h, m, pl, g, look = 1) {
+    fill(sm([[x - w - 2, y], [x, y - h - 4], [x + w + 2, y - 1], [x, y + h + 3]]), pl.d, 0.5);
+    if (m === 'hurt') { br(pl.ln, 1.5, [[x - w, y - 3, x, y - 1, x + w, y], [x - w, y + 3, x, y + 1, x + w, y]]); return; }
+    if (m === 'shut') { br(pl.ln, 1.6, [[x - w - 1, y, x, y + 4, x + w + 1, y - 0.5]]); return; }
+    const big = m === 'yell' ? 1.25 : 1, p = new Path2D(`M${x - w},${y + 1} Q${x - 1},${y - h * 1.5 * big} ${x + w},${y - 0.5} Q${x + 1},${y + h * 1.35} ${x - w},${y + 1}Z`);
+    if (g) { fill(p, '#1c0a14'); c.save(); c.clip(p); fill(p, g); dot(x + look, y, 1.5, '#fff6d0'); c.restore(); line(p, pl.ln, 1.2); glow(x, y, 12, g, 0.5 * pulse()); }
+    else { fill(p, '#efe3d0'); c.save(); c.clip(p); fill(`M${x - w},${y - h} h${w * 2} v${h * 0.7} h${-w * 2}Z`, pl.d, 0.5); dot(x + 1.2 * look, y, 2.9, '#4a3320'); dot(x + 1.2 * look, y, 1.6, '#120a10'); c.restore(); dot(x + 1.2 * look + lx * 1.2, y - 1.3, 0.8, '#fff'); }
+    br(pl.ln, 1.7, [[x - w - 1.2, y + 0.6, x - 0.5, y - h * 1.7 * big, x + w + 1.2, y - 1]]); br(pl.ln, 0.6, [[x - w, y + 1.4, x, y + h * 1.5, x + w, y]], 0.8);
+  }
+  // Рот: teeth клыки 0..1
+  function mouth(m, pl, x = 0, y = 0, fang = 0) {
+    c.save(); c.translate(x, y);
+    if (m === 'yell' || m === 'hurt') {
+      const o = m === 'yell' ? P('M5,15 Q14,11 26,14 Q28,22 21,27 Q12,28 7,23Z') : P('M7,17 Q15,14 25,16 Q26,22 20,24 Q12,25 8,22Z');
+      ink(o, pl, 1.1); fill(o, '#4a0f1a'); c.save(); c.clip(o); fill('M2,8 h28 v9.5 q-14,-3 -28,0Z', '#efe2c4'); line('M9,12v6M13,11v6M17.5,11v6M22,11v6', '#9a8468', 0.8); fill('M9,30 Q15,19 22,30Z', '#a8384a'); fill('M6,26 h20 v-2.6 q-10,2.6 -20,0Z', '#d9c9a8'); c.restore();
+      br(pl.s, 1.2, [[2, 11, 1, 18, 5, 25]], 0.9);
+    } else if (m === 'win') { fill('M6,15 Q16,20 26,13 Q24,23 16,23 Q9,22 6,15Z', '#4a0f1a'); fill('M8,16.4 Q16,20 25,14.4 Q24,18.5 16,20 Q10,19 8,16.4Z', '#efe2c4'); br(pl.ln, 1.2, [[4, 13, 15, 22, 27, 11.5]]); }
+    else { br(pl.ln, 1.25, [[6, 19, 14, 16, 25, 18.6]]); br(pl.s, 1.3, [[10, 23.5, 16, 25, 22, 22.8]], 0.8); br(pl.l, 0.9, [[11, 21.4, 16, 22, 22, 20.8]], 0.7); br(pl.ln, 0.8, [[5, 17.5, 4.4, 19.6, 6, 21.4]], 0.8); }
+    if (fang) for (const X of [9, 22]) horn(X, 21, -H - (X > 15 ? -0.12 : 0.12), 5 + fang * 8, 4.6, 0, pal('#e8dcbc'), 0);
+    c.restore();
+  }
+  const nose = (pl, big = 0) => {
+    fill(`M18,-13 C20,-5 ${29 + big},1 ${31 + big},6 C${31 + big},10 25,11 19,9 C15,8 16,3 17,-1Z`, pl.m); fill('M18,-12 C18,-4 25,1 29,5 C25,5 21,4 18.6,0Z', pl.l, lx > 0 ? 0.9 : 0.45); fill('M15,6 C18,9 24,9 30,8 C27,12 19,12 15,9Z', pl.s, 0.9);
+    br(pl.ln, 1.1, [[20, -11, 23 + big * 0.5, -1, 31 + big, 5], [31 + big, 5, 32 + big, 9.5, 25, 10.4], [16.2, 5, 13.6, 9.6, 18.6, 10]]); dot(22.5, 9.4, 1.3, pl.ln, 0.85);
+  };
+  const browLines = (pl, m) => { const u = m === 'yell' ? -2 : m === 'hurt' ? 2 : 0; br(pl.s, 1.6, [[-1, -20, 8, -20 + u, 15, -15], [20, -15, 25, -20 + u, 29, -19]], 0.8); br(pl.ln, 0.8, [[15.4, -21, 14.4, -17, 16, -14], [19, -21, 19.8, -17.6, 18.6, -14.4]], 0.7); br(pl.s, 0.8, [[0, -30, 12, -34, 24, -29], [2, -25.5, 12, -28, 25, -24.5]], 0.55); };
+  const brows = (col, m, w = 3.4) => { const i = m === 'hurt' ? 3 : 0, o = m === 'win' ? -3 : 0; br(col, w, [[-3, -14 + i + o, 6, -20.5 + o, 16.5, -10.5 - i], [18.5, -10.5 - i, 23, -17.5 + o, 31, -16 + i + o]]); };
+  const ear = (pl, pointed = 0) => { const p = pointed ? new Path2D(`M-15,5 C-20,-2 ${-22 - pointed * 14},${-12 - pointed * 8} ${-26 - pointed * 16},${-14 - pointed * 14} C-18,-16 -9,-14 -7,-6 C-6,2 -10,8 -15,5Z`) : P('M-14,8 C-19,4 -20,-9 -13,-12 C-6,-13 -5,-4 -8,1 C-9,6 -11,10 -14,8Z'); form(p, pl, 2, 1.2, () => br(pl.d, 1.3, [[-15, -7, -8, -10, -10, 1], [-13, -4, -14, 1, -12, 5]], 0.8)); };
+
+  const HAIR = {
+    // задний слой причёски
+    back(k, pl, helm) {
+      if (k.hair === 3) locks([[-20, -14, 1.95, 62, 17, -0.3], [-24, -6, 2.15, 58, 15, -0.35], [-14, 4, 1.8, 58, 16, -0.2], [-20, 6, 2.0, 66, 14, -0.45], [-10, 14, 1.7, 48, 13, -0.1]], pl, 1);
+      if (k.hair === 2) { const y = helm ? 6 : -22; locks([[-26, y, 2.7, 46, 14, -1.0], [-27, y + 2, 2.5, 60, 12, -1.0], [-25, y + 5, 2.2, 46, 11, -0.7], [-26, y - 1, 2.9, 34, 10, -1.2]], pl, 1.3); }
+    },
+    front(k, pl) {
+      if (k.hair === 1) {
+        locks([[-20, -26, 2.4, 22, 12, -0.6], [-26, -14, 2.2, 20, 11, -0.7], [-24, -4, 1.9, 18, 10, -0.5]], pl, 0.3);
+        form(P('M-9,-2 L-11,-12 L-16,-4 L-19,3 L-24,-1 L-26,7 C-35,-4 -37,-26 -29,-38 L-36,-42 L-24,-45 L-27,-52 L-13,-52 L-12,-59 L2,-55 L8,-61 L15,-53 L25,-55 L25,-47 L35,-43 C35,-37 34,-32 31,-23 L27,-31 L24,-23 L18,-33 L13,-24 L6,-33 L1,-22 L-4,-29 L-6,-14Z'), pl, 4, 1.6, () => br(pl.l, 1.5, [[-22, -36, -6, -52, 14, -45], [-27, -22, -26, -36, -14, -44], [2, -40, 12, -46, 24, -40]], 0.75));
+        
+      } else if (k.hair === 2) {
+        form(P('M-7,-8 C-12,-14 -17,-8 -18,1 C-24,4 -27,0 -29,-8 C-35,-30 -24,-50 0,-52 C20,-53 32,-42 31,-27 C26,-34 14,-34 6,-29 C-1,-25 -5,-18 -7,-8Z'), pl, 4, 1.6, () => { br(pl.d, 1, [[28, -34, 4, -46, -25, -26], [16, -36, -4, -40, -26, -16], [4, -30, -10, -30, -24, -8]], 0.8); br(pl.l, 1.2, [[24, -41, 2, -52, -20, -36], [10, -38, -8, -42, -24, -24]], 0.8); });
+        form(P('M-31,-26 L-23,-31 L-20,-22 L-28,-17Z'), pal('#8b2f2a'), 2, 1.2); locks([[24, -36, 1.1, 20, 6, 0.4]], pl, 0.5);
+      } else if (k.hair === 3) {
+        form(P('M-6,4 C-7,-10 -8,-18 -4,-26 C4,-34 14,-34 20,-41 C24,-37 29,-30 31,-20 C36,-36 26,-54 2,-54 C-24,-54 -38,-32 -31,-4 C-29,6 -26,14 -20,20 C-16,12 -10,14 -6,4Z'), pl, 4, 1.6, () => { br(pl.d, 1.1, [[18, -44, -8, -44, -18, -8], [12, -46, -18, -46, -26, -8], [16, -44, -4, -36, -12, -4]], 0.8); br(pl.l, 1.3, [[14, -49, -16, -50, -28, -20], [16, -42, -2, -40, -10, -14]], 0.8); });
+        locks([[-15, -14, 1.5, 60, 13, 0.25], [-9, -20, 1.45, 52, 10, 0.3]], pl, 0.7, 1.1);
+      } else if (k.hair === 4) {
+        fill('M-14,-4 C-28,-14 -30,-32 -14,-42 C0,-48 18,-46 26,-34 C10,-38 -8,-28 -14,-4Z', pl.d, 0.5);
+        { const w = S ? S.dyn.hx * 6 : 0, q = []; for (let i = 0; i <= 14; i++) { const a = -3.1 + i * 0.16, r = i % 2 ? 40 : 58 + sin(i * 2.1) * 5 + sin(T / 210 + i) * 1.2; q.push([cos(a) * r * 0.86 - 3 + (i % 2 ? 0 : w - 5), sin(a) * r - 15]); } for (let i = 8; i >= 0; i--) { const a = -3.0 + i * 0.25; q.push([cos(a) * 27 - 1, sin(a) * 28 - 14]); } form(poly(q), pl, 5, 1.8, () => { const l = []; for (let i = 0; i < 12; i++) { const a = -3.0 + i * 0.19; l.push([cos(a) * 25 - 2, sin(a) * 27 - 14, cos(a) * 34 - 4, sin(a) * 40 - 14, cos(a) * 42 - 7, sin(a) * 52 - 15]); } br(pl.d, 1.2, l, 0.8); br(pl.l, 0.9, l.map((s) => s.map((v, k) => v + (k % 2 ? 0 : 2.5))), 0.7); }); }
+      } else if (!k.hair) { br(pal(k.skin).hi, 2.2, [[8, -40, 18, -39, 23, -31]], 0.55); }
+    },
+    beard(k, pl, m) {
+      if (!k.beard) return;
+      const o = m === 'yell' ? 3 : 0;
+      if (k.beard === 1) form(new Path2D(`M-9,-2 L-6,8 C-1,14 5,13 9,12 L17,11 L28,11.5 L29,17 L25,${25 + o} L22,${31 + o} L18,${35 + o} L14,${39 + o} L10,${35 + o} L5,${37 + o} L1,32 L-5,31 L-7,25 L-13,21 L-12,12 L-15,8Z`), pl, 3.4, 1.4, () => br(pl.l, 0.9, [[-6, 10, 0, 22, 8, 32], [2, 16, 8, 26, 14, 34], [20, 16, 21, 24, 18, 31]], 0.7));
+      else { locks([[-7, 14, 1.35, 34, 14, 0.2], [0, 22, 1.45, 42, 15, 0.1], [8, 25, 1.55, 48, 15, 0.05], [16, 24, 1.7, 40, 14, 0.1], [22, 18, 1.8, 28, 12, 0.2]], pl, 0.5); form(new Path2D(`M-9,-2 L-6,8 C-1,14 5,13 9,12 L17,11 L28,11.5 L29,18 L24,${27 + o} L16,${34 + o} L6,33 L-6,28 L-13,18 L-15,6Z`), pl, 3.4, 0.6, () => br(pl.l, 0.9, [[-6, 10, 0, 22, 8, 32], [2, 16, 8, 26, 14, 34], [20, 16, 21, 24, 18, 31]], 0.7)); }
+    },
+  };
+
+  // Лицо обычного человека с порчей cr
+  function face(k, pl, m, cr, helm) {
+    const sd = seedOf(k), hp = pal(k.hairCol || '#3b2418'), g = cr > 0.3 ? (cr > 0.7 ? '#ff2a1a' : cr > 0.5 ? '#ff4a30' : '#ff7a4a') : null, blink = SHUT ? 'shut' : m;
+    const skull = sm(HEAD);
+    form(skull, pl, 6, 1.7, () => {
+      fill('M-12,-8 C-4,2 2,6 4,16 C6,24 12,30 4,34 L-24,34 L-32,-8Z', pl.s, lx > 0 ? 0.42 : 0.2); // скула и челюсть
+      br(pl.s, 3, [[-8, 6, 2, 8, 7, 17]], 0.55); br(pl.l, 2.4, [[-4, 2, 4, 4, 12, 3], [8, 27, 14, 30, 20, 25]], 0.6); fill('M3,-38 C12,-42 24,-36 26,-24 C18,-28 8,-28 1,-24Z', pl.l, 0.45);
+      br(pl.d, 0.9, [[13.5, 9, 8, 12, 6, 17]], 0.6); if (sd % 3 === 0) br(pl.s, 0.8, [[30, -4, 26, -1, 22, 1], [-1, -2, 4, 1.6, 9, 1]], 0.8);
+      specks(16, sd, -20, -10, 46, 38, pl.d, 0.3, 0.7);
+      if (!k.beard && k.hair !== 3) specks(60, sd + 3, -10, 13, 36, 18, hp.d, 0.32, 0.7);
+    });
+    if (cr > 0.1) veins(P('M-20,16 C-16,8 -10,8 -7,0 M-14,10 C-6,12 -2,20 4,22 M-22,-22 C-16,-20 -14,-28 -8,-30 M-15,-24 L-11,-18 M26,14 C24,8 25,4 28,0'), cr);
+    const ns = sd % 4 === 1 ? 2 : 0;
+    eye(8, -5, 5.6, 3, blink, pl, g); if (k.patch) patch(); else eye(24, -5, 4.4, 2.9, blink, pl, g);
+    nose(pl, ns); browLines(pl, m); HAIR.beard(k, hp, m); mouth(m, pl, 0, 0, cr > 0.65 ? cr * 0.4 : 0);
+    brows(k.hair || k.beard ? hp.d : pl.d, m); ear(pl, cr > 0.5 ? cr : 0);
+    if (sd % 5 < 2) { br(pl.d, 1.1, [[-2, -22, 6, -10, 4, 8]], 0.7); br(pl.l, 0.6, [[-0.6, -21, 7.4, -10, 5.4, 7]], 0.9); }
+  }
+  const patch = () => { line('M24,-12 C8,-24 -10,-26 -27,-24', '#1a1016', 3); form(P('M17,-13 C22,-16 30,-15 31,-10 C32,-3 29,3 24,3 C18,2 16,-5 17,-13Z'), pal('#33242a'), 2, 1.2); };
+  function veins(p, cr, w = 1) { const hot = cr > 0.7; line(p, hot ? '#17101f' : '#3a1440', (hot ? 2.6 : 1.7) * w * (0.75 + cr * 0.5), clamp(0.35 + cr, 0, 0.9)); if (cr > 0.5) line(p, hot ? EMB : '#b3122e', 1 * w, clamp(cr * pulse(1), 0, 1)); }
+
+  // Рога, растущие с порчей
+  function hornsBack(cr) { if (cr < 0.35) return; const k = clamp((cr - 0.3) / 0.7, 0, 1), pl = pal(mx('#8a7a68', '#2a1a24', cr)); horn(20, -36, -1.0 - k * 0.1, 10 + k * 34, 7 + k * 6, -1.0 * k, pl); }
+  function hornsFront(cr) { if (cr < 0.35) return; const k = clamp((cr - 0.3) / 0.7, 0, 1), pl = pal(mx('#9a8a76', '#33202a', cr)); horn(-10, -39, -2.0 - k * 0.45, 12 + k * 48, 9 + k * 8, 1.9 * k, pl, 7); if (cr > 0.75) { horn(-22, -26, -2.9, 14, 7, 0.8, pl, 3); horn(12, -43, -1.5, 9, 6, 0.3, pl, 3); } }
+
+  // Кожа с учётом порчи: землистая, потом багрово-угольная
+  const skinHex = memo((h, cr) => (cr < 0.05 ? h : cr < 0.5 ? mx(h, '#7a6a7c', cr * 0.75) : mx(mx(h, '#7a6a7c', 0.38), '#7c2233', (cr - 0.5) * 1.5)));
+  const skinPal = (k) => pal(skinHex(k.skin, +(k.corrupt || 0).toFixed(2)));
+  // ---------- Шлемы гладиаторов ----------
+  // Общие части: купол, широкие поля, нащёчник, решётчатое забрало, назатыльник, гребень
+  const BOWL = 'M-33,4 C-41,-26 -28,-54 1,-56 C26,-57 39,-42 37,-18 L20,-18 C6,-16 -8,-12 -14,-2 L-20,8Z';
+  const bowl = (pl, fn) => met(P(BOWL), pl, 38, 0, -20, 1.8, () => { br(pl.s, 1.5, [[-37, -6, -6, -30, 38, -27]]); br(pl.hi, 0.9, [[-37, -10, -6, -34, 37, -31]]); wear(9, 3, -30, -52, 60, 34, pl.hi, 0.55); if (fn) fn(); });
+  const nape = (pl) => met(P('M-31,-2 C-37,8 -46,13 -52,20 C-42,27 -24,24 -10,14 L-13,-4Z'), pl, 16, -30, 10, 1.6, () => { line('M-46,19 C-36,19 -24,15 -14,8', pl.s, 1.4); });
+  const brim = (pl, col) => met(P('M-45,2 C-38,-13 -14,-21 8,-23 C28,-25 43,-25 53,-19 C51,-13 44,-12 36,-12 C16,-13 -8,-8 -22,3 C-30,10 -43,10 -45,2Z'), pl, 13, 4, -14, 1.7, () => { line('M-40,2 C-32,-9 -10,-16 10,-18 C28,-20 40,-20 49,-17.5', col || pl.s, col ? 2 : 1.3); });
+  const cheek = (pl) => { met(P('M-17,-6 L-3,-13 C0,-3 1,5 8,12 L13,26 L3,33 C-8,28 -15,14 -17,-6Z'), pl, 18, -3, 10, 1.7, () => line('M-11,-3 C-8,10 -3,20 5,27', pl.s, 1.4)); rivets([[-10, -5], [4, 25]], pl, 1.3); };
+  // Глаза за забралом: обычный блеск или жар порчи
+  const peep = (cr, xs, y, r = 1.5) => { for (const x of xs) if (cr > 0.3) { dot(x, y, r + 1.2, '#ff3a26'); dot(x, y, r * 0.6, '#ffd9a0'); glow(x, y, 13, '#ff2a1a', pulse()); } else dot(x, y, r, '#cbb9a6', 0.55); };
+  const VIS = 'M-14,-8 C2,-15 22,-18 38,-15 C42,-2 41,12 35,24 L22,38 C8,38 -4,32 -9,23 C-14,12 -16,2 -14,-8Z';
+  // kind: grid решётка, holes круглые глазницы
+  function visor(pl, cr, kind = 'grid') {
+    met(P(VIS), pl, 34, 12, 8, 1.8, () => {
+      br(pl.hi, 1, [[21, -15, 25, 10, 22, 36]]); br(pl.s, 1.5, [[19, -15, 22, 10, 19, 37], [-12, 14, 6, 14, 38, 8]]);
+      for (const [x, y] of [[-2, 20], [4, 20], [10, 20], [1, 26], [7, 26], [13, 26], [27, 17], [32, 15.5], [27, 24]]) dot(x, y, 1.35, pl.ln);
+      if (kind === 'grid') for (const q of ['M-9,-4 C0,-9 10,-11 17,-11 L18,9 C8,10 0,11 -7,12Z', 'M24,-12 L37,-12 C39,-5 39,1 38,5 L25,8Z']) { fill(q, '#150b16'); }
+    });
+    if (kind === 'grid') { peep(cr, [8, 30], -2); const g = P('M-8,2 C2,-1 10,-2 18,-2.4 M-7,7.5 C2,5 10,4 18,3.6 M-3,-8 L-1,12 M3,-10 L5,11 M9,-11 L11,10 M25,-4 L39,-5 M25,2 L39,0.6 M29,-13 L30,7 M34,-13 L35,6'); line(g, pl.ln, 2.8); line(g, pl.l, 1.4); }
+    else for (const [x, r] of [[6, 7.4], [30, 5.8]]) { met(new Path2D(`M${x - r},-3 a${r},7.4 0 1,0 ${r * 2},0 a${r},7.4 0 1,0 ${-r * 2},0`), pl, 9, x, -3, 1.4); c.fillStyle = '#150b16'; c.beginPath(); c.ellipse(x, -3, r - 2.4, 4.8, 0, 0, TAU); c.fill(); peep(cr, [x + 1], -3, 1.7); }
+    rivets([[-10, -2], [-7, 18]], pl, 1.5);
+  }
+  const CREST = [[20, -48], [16, -72], [-6, -82], [-32, -70], [-48, -42], [-50, -8], [-40, 8], [-34, -14], [-30, -34], [-14, -50]];
+  const LOW = [[16, -50], [6, -66], [-14, -68], [-34, -54], [-45, -30], [-44, -6], [-36, 2], [-32, -20], [-26, -38], [-10, -50]];
+  function crest(cols, pts) { const pl = pal(cols[0]), w = S ? S.dyn.hx * 8 : 0, q = pts.map(([x, y], i) => [x + (i > 3 && i < 8 ? w : 0), y]); form(sm(q), pl, 5, 1.8, () => { const l = []; for (let i = 0; i < 13; i++) { const a = -0.7 - i * 0.22; l.push([cos(a) * 28 - 4, sin(a) * 30 - 18, cos(a) * 42 - 8, sin(a) * 46 - 16, cos(a) * 62 - 12, sin(a) * 66 - 14]); } br(pl.d, 1.3, l, 0.9); br(mx(cols[1], SUN, 0.3), 0.8, l.map((s) => s.map((v, i) => v + (i % 2 ? 1 : 2.6))), 0.8); }); }
+  // Металлический киль под гребнем
+  const ridge = (pl, h = 0) => met(new Path2D(`M22,-46 C16,${-62 - h} -14,${-68 - h} -34,-46 C-43,-34 -46,-16 -41,0 L-31,-6 C-32,-32 -14,-50 14,-50Z`), pl, 26, -10, -40, 1.6, () => line(new Path2D(`M18,-49 C10,${-60 - h} -14,${-62 - h} -31,-43 C-39,-32 -41,-16 -37,-3`), pl.s, 1.5));
+  const feather = (x, y, a, L, w, col) => fr(x, y, a, 1, 1, () => { const q = pal(col), l = []; for (let i = 1; i < 6; i++) l.push([L * i * 0.15, 0, L * (i * 0.15 + 0.1), -w * 0.25, L * (i * 0.15 + 0.16), -w * 0.5], [L * i * 0.15, 0, L * (i * 0.15 + 0.1), w * 0.2, L * (i * 0.15 + 0.14), w * 0.42]); form(new Path2D(`M0,0 C${L * 0.15},${-w * 0.8} ${L * 0.8},${-w * 0.75} ${L},${w * 0.12} C${L * 0.75},${w * 0.65} ${L * 0.2},${w * 0.6} 0,0Z`), q, 2.4, 1.4, () => br(q.d, 0.9, l, 0.7)); line(new Path2D(`M-3,0 Q${L * 0.5},${-w * 0.08} ${L * 0.96},${w * 0.1}`), q.l, 1.3); });
+  const patina = (n, x, y, w, h) => specks(n, 4, x, y, w, h, '#4a9a84', 0.55, 1.7);
+  const leaf = (x, y, a, L = 15, pl = GOLD) => fr(x, y, a, 1, 1, () => met(new Path2D(`M0,0 C${L * 0.3},-5.4 ${L * 0.75},-4 ${L},0 C${L * 0.75},4 ${L * 0.3},4.6 0,0Z`), pl, 6, L * 0.5, 0, 1.2, () => line(new Path2D(`M1,0 L${L - 2},0`), pl.s, 0.9)));
+
+  // draw спереди, back за головой (качается), shut лицо скрыто, open лицо целиком открыто
+  const HE = {
+    1: { hair: true, draw() { const cl = pal('#c9b58e'); form(P('M-29,-15 C-14,-22 10,-27 31,-20 L30,-31 C12,-39 -12,-36 -29,-26Z'), cl, 3, 1.5, () => { br(cl.d, 0.9, [[-28, -20, 0, -30, 30, -24], [-27, -23, -6, -33, 14, -34]], 0.7); fill('M4,-32 C10,-35 16,-30 14,-25 C10,-21 4,-24 4,-32Z', '#8e1a22', 0.75); }); },
+      back() { const w = S.dyn.hx * 14, cl = pal('#c9b58e'); form(new Path2D(`M-27,-22 C-38,-20 -44,-8 ${-52 + w},2 L${-44 + w},6 C-36,-4 -34,-10 -26,-16Z M-27,-22 C-36,-26 -44,-24 ${-55 + w},-18 L${-50 + w},-11 C-40,-18 -34,-18 -26,-17Z`), cl, 2, 1.3); } },
+    2: { ear: true, draw(pl) { // варёная кожа: купол из клиньев, нащёчники, валик на лбу
+      form(P('M-33,4 C-40,-26 -28,-53 1,-55 C26,-56 38,-41 36,-19 L20,-18 C6,-17 -6,-14 -9,-6 C-8,6 -4,14 6,22 L2,32 C-10,28 -18,18 -20,6 L-28,14 C-32,12 -33,8 -33,4Z'), pl, 5, 1.8, () => { line('M2,-56 C-6,-44 -8,-32 -6,-18 M-16,-50 C-24,-40 -28,-24 -27,-10 M20,-52 C22,-42 22,-32 20,-20', pl.d, 1.7); wear(14, 5, -30, -52, 62, 40, pl.d); wear(10, 9, -30, -52, 62, 40, pl.hi, 0.5); });
+      form(P('M-36,-4 C-24,-20 10,-30 39,-25 L39,-15 C14,-20 -14,-12 -31,3Z'), pal('#6b3a20'), 3, 1.5, () => line('M-32,-3 C-18,-16 12,-24 38,-20', '#d9b98a', 1.1)); rivets([[-26, -6], [-12, -15], [4, -20], [20, -22], [34, -21], [-4, 18]], BRASS); } },
+    3: { draw(pl, cr) { return HE.thraex.draw(pl, cr); }, back(pl) { HE.thraex.back(pl); } },
+    4: { shut: true, draw(pl, cr) { HE.murm.draw(pl, cr); }, back(pl) { HE.murm.back(pl); } },
+    5: { shut: true, draw(pl, cr) { HE.secutor.draw(pl, cr); }, back(pl) { HE.secutor.back(pl); } },
+    6: { draw(pl) { // парадное золото: высокий гребень, перья, чеканка
+      nape(pl); bowl(pl, () => { line('M-26,-20 C-30,-34 -20,-44 -10,-42 C-2,-40 -2,-30 -9,-30 C-14,-31 -13,-36 -9,-36 M6,-28 C4,-40 12,-48 20,-44 C26,-40 24,-32 18,-33', pl.s, 1.8); line('M-27,-21 C-31,-35 -21,-45 -11,-43 M5,-29 C3,-41 11,-49 19,-45', pl.hi, 0.8); }); cheek(pl); brim(pl, pl.t); for (const [x, a] of [[-26, -2.1], [-18, -2.0], [-10, -1.9], [-2, -1.75], [6, -1.62]]) leaf(x, -10 - (x + 26) * 0.32, a, 13, pl); form(P('M17,-40 L22,-33 L17,-25 L12,-33Z'), pal('#c01f3a'), 2, 1.2, () => dot(16, -35, 1.6, '#ffb0b8')); },
+      back(pl) { feather(-26, -40, -2.25, 48, 15, '#efe4d0'); feather(-22, -44, -1.95, 50, 15, '#c9243a'); crest(['#a3162a', '#e0503f'], CREST); ridge(pl, 2); } },
+    7: { shut: true, horned: true, draw(pl, cr) { // Бездна: шлем мурмиллона, который смотрит сам
+      const b = pal('#4a3b52'); nape(pl); bowl(pl); visor(pl, 1); brim(pl, '#b3122e'); crack('M4,-54 L0,-44 L6,-38 L1,-30 M-20,-46 L-14,-36 L-19,-26 M-8,18 L-2,22 L-4,30 M30,14 L33,20', 1.1); for (const x of [8, 30]) glow(x, -2, 16, EMB, pulse()); horn(27, -40, -0.95, 40, 13, -1.5, b, 6); horn(-14, -44, -2.3, 60, 17, 1.9, b, 8); horn(-29, -20, -2.9, 18, 9, 0.8, b, 4); }, back(pl) { crest(['#4a1026', '#b3122e'], LOW); ridge(pl); } },
+    // --- школы гладиаторов ---
+    murm: { shut: true, draw(pl, cr) { nape(pl); bowl(pl, () => { line('M-20,-14 C-26,-30 -14,-42 -2,-36 C4,-32 0,-24 -6,-27', pl.s, 1.6); }); visor(pl, cr); brim(pl); rivets([[-28, -6], [44, -18]], pl, 1.4); }, back(pl) { crest(['#8e1f22', '#d04a36'], CREST); ridge(pl); } },
+    thraex: { ear: false, draw(pl) { // широкие поля, грифон на гребне, лицо открыто
+      nape(pl); bowl(pl, () => patina(12, -34, -40, 40, 40)); cheek(pl); brim(pl); met(P('M-6,-56 C-2,-74 12,-88 32,-86 C48,-84 54,-70 48,-58 C44,-52 36,-54 37,-61 C38,-66 34,-70 28,-68 C20,-64 20,-56 21,-49Z'), pl, 20, 20, -68, 1.7, () => { line('M4,-58 C8,-72 20,-80 33,-79 C42,-77 46,-68 43,-60', pl.s, 1.5); dot(34, -73, 1.8, pl.ln); line('M0,-62 l8,3 M5,-70 l7,4 M13,-77 l5,5', pl.s, 1.3); }); }, back(pl) { crest(['#7a1f1f', '#c2553a'], LOW); ridge(pl, 6); } },
+    secutor: { shut: true, draw(pl, cr) { // гладкий купол и малые глазницы: сети не за что зацепиться
+      nape(pl); met(P('M-34,6 C-42,-26 -28,-55 2,-56 C27,-57 40,-42 39,-16 L20,-17 C4,-15 -8,-10 -12,2 L-18,12Z'), pl, 40, 0, -20, 1.8, () => { br(pl.hi, 1.4, [[-30, -20, -20, -46, 6, -50]]); wear(12, 8, -30, -52, 60, 36, pl.hi, 0.6); line('M-30,8 C-24,-12 4,-26 39,-23', pl.t, 2.2); }); visor(pl, cr, 'holes'); }, back(pl) { crest(['#a3162a', '#e0503f'], LOW.map(([x, y]) => [x, y - 3])); ridge(pl, 1); } },
+    hoplo: { draw(pl) { nape(pl); bowl(pl, () => { fill('M12,-50 C22,-46 26,-38 24,-30 C16,-30 8,-34 6,-42Z', pl.s, 0.6); }); cheek(pl); brim(pl); }, back(pl) { feather(-20, -38, -2.5, 46, 14, '#e8dcc4'); feather(-16, -42, -2.15, 52, 14, '#3f6f8f'); feather(-10, -46, -1.8, 50, 14, '#e8dcc4'); ridge(pl); } },
+    provoc: { shut: true, draw(pl, cr) { nape(pl); bowl(pl, () => line('M-34,0 C-22,-18 8,-28 38,-25', pl.t, 3)); visor(pl, cr, 'holes'); }, back() { feather(-22, -34, -2.3, 40, 13, '#d9c9a8'); } },
+    // --- именные шлемы чемпионов ---
+    boar: { shut: true, draw(pl, cr) {
+      nape(pl); bowl(pl, () => { specks(20, 6, -34, -52, 66, 40, pl.t, 0.5, 1.6); }); for (const [x, y, a] of [[-24, -40, -2.3], [16, -51, -1.25]]) fr(x, y, a, 1, 1, () => met(P('M-4,-8 C8,-10 18,-6 24,0 C16,6 6,9 -4,8Z'), pl, 9, 8, 0, 1.5, () => fill('M2,-3 C8,-4 14,-2 18,0 C12,3 6,4 2,3Z', pl.ln, 0.8)));
+      visor(pl, cr); brim(pl); met(P('M11,10 C14,4 30,3 34,8 C37,16 34,23 25,24 C15,25 9,19 11,10Z'), pl, 12, 23, 14, 1.6); dot(18, 15, 2.6, pl.ln); dot(28, 14, 2.4, pl.ln); const t = pal('#f3e8cc'); horn(4, 27, -0.1, 40, 11, -1.9, t, 4); horn(33, 25, 0.1, 30, 9, -1.8, t, 4); rivets([[-28, -6], [2, 27]], pl, 2); },
+      back() { const h = pal('#7a3a1a'); locks([[14, -46, -1.35, 34, 12, -0.7], [6, -50, -1.6, 40, 13, -0.8], [-3, -51, -1.85, 42, 14, -0.8], [-12, -49, -2.1, 42, 14, -0.8], [-20, -43, -2.35, 40, 14, -0.8], [-27, -34, -2.6, 36, 14, -0.8], [-31, -22, -2.85, 34, 13, -0.8], [-32, -9, 3.0, 30, 12, -0.7]], h, 0.7); } },
+    hook: { draw(pl) { nape(pl); bowl(pl, () => patina(34, -36, -54, 74, 52)); cheek(pl); brim(pl, pl.t); const b = pal('#e6dabc'); for (const [x, y, r] of [[-22, -30, 3.4], [-16, -24, 2.4], [-26, -22, 2.2], [28, -34, 2.6]]) { form(new Path2D(`M${x - r},${y} a${r},${r} 0 1,0 ${r * 2},0 a${r},${r} 0 1,0 ${-r * 2},0`), b, 1, 1); dot(x, y, r * 0.35, b.ln); } line('M12,-46 v12 M7,-42 h10 M5,-35 C6,-28 18,-28 19,-36', IRON.ln, 5); line('M12,-46 v12 M7,-42 h10 M5,-35 C6,-28 18,-28 19,-36', IRON.l, 2.6); },
+      back(pl) { met(P('M20,-46 C14,-66 -6,-92 -34,-96 C-26,-84 -28,-76 -44,-72 C-34,-64 -38,-54 -52,-46 C-42,-40 -42,-28 -48,-14 L-34,-6 C-34,-32 -16,-50 12,-50Z'), pl, 34, -14, -56, 1.9, () => { line('M10,-52 C-2,-68 -14,-82 -28,-90 M2,-52 C-10,-64 -24,-72 -38,-72 M-10,-48 C-22,-54 -34,-52 -46,-47 M-20,-40 C-30,-40 -36,-34 -42,-22', pl.s, 2); patina(26, -52, -94, 70, 84); }); } },
+    frost: { draw(pl) { nape(pl); bowl(pl, () => { line('M-22,-12 L-16,-24 L-24,-34 M-16,-24 L-6,-30 M8,-32 L14,-42 L6,-50 M14,-42 L24,-44', '#f2fbff', 1.2, 0.9); }); cheek(pl); brim(pl, '#f2fbff'); for (let i = 0; i < 8; i++) shard(-34 + i * 11, -1 - Math.min(i, 5) * 3.6 + (i > 5 ? 0 : 0), 1.6, 6 + (i * 5) % 6, 4); form(P('M16,-46 L22,-38 L16,-28 L10,-38Z'), ICE, 2, 1.3); },
+      back(pl) { crest(['#dfe9f4', '#ffffff'], LOW); for (const [x, y, a, l, w] of [[14, -48, -1.2, 34, 11], [4, -52, -1.5, 46, 13], [-8, -52, -1.85, 52, 14], [-20, -46, -2.2, 48, 13], [-30, -34, -2.55, 40, 12], [-35, -20, -2.9, 30, 10]]) shard(x, y, a, l, w); ridge(pl); } },
+    cobra: { half: true, draw(pl, cr) { // маска кобры: из-под неё видны человеческие рот и подбородок
+      const g = pal('#2fae6a'); bowl(pl, () => scales(-40, -56, 40, 0, 8, pl.s, 0.8)); met(P('M-18,-10 C-4,-22 20,-26 40,-19 C46,-12 46,-4 42,2 L33,9 C28,4 22,3 18,7 L4,11 C-6,11 -14,6 -18,-10Z'), pl, 26, 12, -8, 1.8, () => { br(pl.s, 2, [[-14, -10, 4, -20, 18, -11], [22, -12, 32, -20, 42, -14]]); br(pl.hi, 1, [[-12, -13, 4, -23, 18, -14]]); dot(24, 1.5, 1.4, pl.ln); dot(31, 1, 1.3, pl.ln); });
+      for (const [x, k] of [[7, 1], [32, 0.8]]) fr(x, -6, -0.12, k, k, () => { fill('M-9,1 C-5,-7 5,-7 10,1 C5,6 -4,6 -9,1Z', '#150b16'); fill('M-6.6,0.8 C-3,-4.6 4,-4.6 7.4,0.8 C3,4 -3,4 -6.6,0.8Z', '#ffd23c'); fill('M1,-4 C2.6,-1 2.6,1.6 1,3.8 C-.6,1.6 -.6,-1 1,-4Z', '#170b1c'); }); if (cr > 0.3) for (const x of [7, 32]) glow(x, -6, 13, '#ffd23c', 0.5 * pulse());
+      for (const x of [9, 30]) horn(x, 8, H + (x < 20 ? 0.06 : 0.12), 15, 5, 0.25, pal('#f6eed6'), 0); form(P('M10,-46 C-4,-58 -4,-80 10,-88 C24,-84 30,-66 24,-46Z'), pal('#1f6a55'), 5, 1.6, () => { scales(-8, -92, 32, -40, 7, '#123a30', 0.9); }); met(P('M12,-46 C9,-58 9,-70 13,-80 C20,-88 36,-84 40,-74 C36,-70 28,-70 23,-71 C21,-62 22,-52 21,-44Z'), pl, 14, 20, -66, 1.6, () => { line('M12,-54 h9 M11,-60 h10 M11,-66 h11', pl.s, 1.2); line('M24,-74 L38,-75', pl.ln, 1.1); }); dot(26, -79, 1.9, '#a3162a'); form(P('M-8,-40 L-2,-35 L-8,-27 L-14,-34Z'), g, 1.8, 1.2); met(P('M-19,-8 L-7,-10 C-6,4 -4,12 0,20 L-6,30 C-14,22 -19,8 -19,-8Z'), pl, 14, -10, 10, 1.5, () => line('M-14,-4 C-12,10 -9,18 -5,24', '#1f7a6a', 2)); },
+      back(pl) { const g = pal('#1f6a55'); form(sm([[4, -48], [-28, -52], [-56, -30], [-64, 4], [-54, 36], [-30, 58], [-8, 50], [-4, 10]]), g, 8, 2.1, () => { scales(-70, -56, 10, 62, 9, g.d, 0.9); line(sm([[0, -40], [-26, -43], [-48, -24], [-55, 4], [-46, 32], [-27, 49], [-10, 42]], true), pl.ln, 6.4); line(sm([[0, -40], [-26, -43], [-48, -24], [-55, 4], [-46, 32], [-27, 49], [-10, 42]], true), pl.m, 4); c.save(); c.translate(-38, 2); fill('M0,-15 C10,-13 10,11 0,15 C-10,11 -10,-13 0,-15Z', '#e0b23c'); fill('M0,-9 C6,-7 6,7 0,9 C-6,7 -6,-7 0,-9Z', '#7c1026'); c.restore(); }); form(sm([[26, -36], [44, -28], [53, -4], [47, 24], [32, 42], [20, 30]]), g, 6, 2, () => { scales(20, -40, 60, 48, 9, g.d, 0.9); line(sm([[30, -30], [42, -22], [47, -2], [41, 20], [31, 33]], true), pl.m, 3.6); }); } },
+    forge: { shut: true, horned: true, draw(pl, cr) { // кованый шлем провокатора: щитки над глазами, жар изнутри
+      const b = pal('#3a2a30'); nape(pl); horn(25, -40, -0.5, 40, 16, -1.6, b, 7); bowl(pl, () => { for (let i = 0; i < 26; i++) { const x = -34 + ((i * 29) % 70), y = -54 + ((i * 17) % 46); dot(x, y, 3, pl.d, 0.28); dot(x + 1, y - 1, 1.6, pl.l, 0.3); } }); met(P('M-37,-2 C-22,-20 10,-32 39,-28 L40,-17 C14,-20 -12,-10 -30,8Z'), pl, 12, 4, -14, 1.6); visor(pl, 1, 'holes'); rivets([[-26, -4], [-14, -12], [0, -18], [14, -22], [28, -23]], pl, 2.2); line('M0,28 L4,18 M7,30 L10,19 M14,31 L16,20 M28,26 L28,16 M33,21 L33,13', '#17101f', 4); line('M0,28 L4,18 M7,30 L10,19 M14,31 L16,20 M28,26 L28,16 M33,21 L33,13', EMB, 2.2, pulse()); crack('M-14,-50 L-8,-42 L-14,-34 M22,-50 L18,-42 L24,-34', 1.1); horn(-14, -38, -2.6, 62, 20, 2.4, b, 9); } },
+    laurel: { hair: true, ear: true, draw(pl) { line('M-30,-8 C-26,-24 -4,-36 30,-29', pl.ln, 5); line('M-30,-8 C-26,-24 -4,-36 30,-29', pl.m, 2.6); for (let i = 0; i < 9; i++) { const k = i / 8, x = -30 + k * 56, y = -10 - Math.sin(k * 1.75) * 21, a = -0.75 + k * 0.62; leaf(x, y, a - 0.75, 17, pl); leaf(x + 1, y + 2, a + 0.6, 14, pl); } met(P('M25,-37 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0'), pl, 7, 31, -37, 1.4, () => dot(31, -37, 3, '#a3162a')); }, back() { const w = S.dyn.hx * 12, q = pal('#5a1a86'); form(new Path2D(`M-28,-10 C-40,-4 -46,8 ${-50 + w},24 L${-41 + w},23 C-37,10 -32,2 -26,-3Z M-28,-10 C-36,2 -36,14 ${-37 + w},32 L${-29 + w},28 C-29,14 -28,4 -24,-3Z`), q, 2, 1.3); } },
+  };
+  const helmOf = (f) => { const v = (f.worn && f.worn.head) || (f.armor && f.armor.head) || 0, g = f.look.gl; if (!v) return null; return Object.assign({ pl: matPal(v) }, typeof v === 'number' && v > 2 && v < 7 && HE[g] ? HE[g] : HE[v]); };
+  // Стёжка ромбами: поддоспешник, набивные рукава
+  const quilt = (x0, y0, x1, y1, s, col, a = 0.6) => { const q = new Path2D(), h = y1 - y0; for (let x = x0 - h; x < x1 + h; x += s) { q.moveTo(x, y0); q.lineTo(x + h, y1); q.moveTo(x + h, y0); q.lineTo(x, y1); } line(q, col, 1, a); };
+
+  function headHuman(f, m, noBack, skin) {
+    const k = f.look, h = helmOf(f), cr = k.corrupt || 0, pl = skin || skinPal(k), hp = pal(k.hairCol || '#3b2418'), hc = k.noHorn ? 0 : cr;
+    if (!noBack) hairPart(f); hornsBack(h && h.horned ? 0 : hc);
+    if (h && h.shut) { form(P('M-20,10 L-8,34 L18,34 L20,10Z'), pl, 4, 1.4); if (k.beard === 2) locks([[-2, 28, 1.4, 30, 13, 0.1], [7, 31, 1.5, 36, 14, 0], [16, 30, 1.7, 30, 12, 0.1]], hp, 0.5); }
+    else { (k.fem ? faceF : face)(k, pl, m, cr, h); if (!h || h.hair) HAIR.front(k, hp); }
+    if (h && h.ear) ear(pl); if (h) h.draw(h.pl, cr); hornsFront(h && h.horned ? 0 : hc);
+  }
+  // Женское лицо: мягче скулы, те же глаза и рот
+  function faceF(k, pl, m, cr, helm) {
+    const ice = k.form === 'frost', g = cr > 0.3 ? (ice ? '#8fe8ff' : '#ff4a30') : null, md = m === 'hurt' ? m : SHUT ? 'shut' : null, hp = pal(k.hairCol || '#3b2418');
+    form(sm([[-16, 20], [-23, 4], [-27, -14], [-22, -33], [-6, -44], [12, -43], [24, -33], [27.5, -19], [26, -8], [28, 2], [24, 14], [17, 25], [9, 28], [0, 23], [-9, 14]]), pl, 5, 1.6, () => { fill('M-14,-6 C-2,2 2,10 6,28 L-24,28Z', pl.s, 0.32); br(pl.s, 2.2, [[-4, 5, 3, 7, 8, 15]], 0.55); if (ice) line('M-10,8 l6,-2 l3,5 M-4,6 l0,-7 M-20,-24 l7,2 l3,-6 M24,8 l-4,-3 l1,-5', '#f6fcff', 1.1, 0.95); });
+    if (cr > 0.1 && !ice) veins(P('M-20,16 C-16,8 -10,8 -7,0 M-14,10 C-6,12 -2,20 4,22 M26,14 C24,8 25,4 28,0'), cr * 0.8);
+    eye(8, -5.5, 5.8, 3.6, md, pl, g); eye(23, -5.5, 4.4, 3.3, md, pl, g); fill('M18,-11 C20,-4 26,1 27.5,5 C26,8 21,8 17,7Z', pl.l, 0.7); br(pl.ln, 0.9, [[20, -9, 23, -1, 28, 4], [28, 4, 28, 7.4, 22, 8]]); brows(hp.d, m, 2); br(ice ? '#3f6fb0' : '#8e1f2c', 1.6, [[2, 2, 8, 5, 13, 1]], 0.6);
+    if (m) mouth(m, pl, 1, 0); else { fill('M9,17 C13,14 16,16 18,15 C21,15 23,16 24,17 C20,22 13,22 9,17Z', ice ? '#8a7aa8' : '#a8443c'); br(pl.ln, 0.8, [[9, 17, 16, 18, 24, 17]]); }
+  }
+  // ---------- Тело ----------
+  // Кости: d = (sin a, cos a), передняя сторона n = (cos a, -sin a)
+  const J = (q, a, l) => [q[0] + sin(a) * l, q[1] + cos(a) * l];
+  // Силуэт конечности из двух костей по станциям [доля, вперёд, назад]
+  function limbPath(p0, p1, p2, a1, a2, U, L, g) {
+    const F = [], B = [], put = (o, q, a, [t, f, b]) => { const x = o[0] + (q[0] - o[0]) * t, y = o[1] + (q[1] - o[1]) * t, nx = cos(a), ny = -sin(a); F.push([x + nx * f * g, y + ny * f * g]); B.unshift([x - nx * b * g, y - ny * b * g]); };
+    U.forEach((s) => put(p0, p1, a1 + (a2 - a1) * clamp(s[0] - 0.75, 0, 0.25) * 2, s)); L.forEach((s) => put(p1, p2, a2 - (a2 - a1) * clamp(0.2 - s[0], 0, 0.2) * 1.2, s)); return sm(F.concat(B));
+  }
+  const ARM_U = [[-0.22, 5, 6], [0, 9.5, 11], [0.25, 11.5, 11], [0.5, 10.5, 9.5], [0.7, 10, 9], [0.95, 7.2, 8]], ARM_L = [[0.14, 8, 9.5], [0.34, 9.2, 8.6], [0.62, 7, 6.6], [0.95, 4.8, 4.8]];
+  const LEG_U = [[-0.12, 12, 13], [0.1, 14.5, 15.5], [0.35, 15, 13], [0.62, 12.5, 10.5], [0.86, 9.4, 8.6]], LEG_L = [[0.02, 9.4, 8.2], [0.16, 7.6, 10], [0.34, 6.8, 11.5], [0.6, 5.8, 7.6], [0.92, 5, 5.2]];
+  const bone = (q, a, g, fn) => fr(q[0], q[1], H - a, 1, g, fn);
+  // Тень, падающая от части тела на то, что уже нарисовано
+  function cast(p, k = 6, a = 0.4) { c.save(); c.globalCompositeOperation = 'source-atop'; c.translate(-lx * k, -ly * k * 1.1); c.globalAlpha = a; c.fillStyle = SHD; c.fill(p); c.restore(); }
+
+  // Кисть в системе рукояти (+x вдоль оружия): пальцы обхватывают древко
+  function fist(pl, g, glove, claws = 0) {
+    const q = glove || pl; form(P('M-8.5,-7 C-9,-10 8,-10.5 9,-7 L9,5 C8,8.5 -8,8.5 -9,5Z'), q, 2.6, 1.5);
+    for (let i = 0; i < 4; i++) { const x = -6.4 + i * 4.3; form(P(`M${x - 2.3},-3 C${x - 2.6},-6.5 ${x + 2.4},-6.5 ${x + 2.3},-3 L${x + 2.2},4 C${x + 2},7.6 ${x - 2},7.6 ${x - 2.3},4Z`), q, 1.3, 0.9); if (claws) horn(x, 5.5, H + 0.3, 4 + claws * 7, 3.6, 0.7, pal('#2a1a24'), 0); }
+    form(P('M4,-8.5 C9,-11 13,-7 11,-3 C9,0 5,1 2,-1 C1,-4 1,-7 4,-8.5Z'), q, 1.6, 1.1);
+  }
+  // Свободная кисть вдоль предплечья: open 0 кулак, 1 растопырена
+  function hand(pl, open, glove, claws = 0) {
+    const q = glove || pl, o = clamp(open, 0, 1);
+    for (let i = 3; i >= 0; i--) {
+      const y = -5 + i * 3.3, a = (i - 1.5) * 0.2 * o - (1 - o) * 1.15, l1 = 6.5, l2 = 6.5 - (i === 3 ? 1.6 : 0), x1 = 9 + cos(a * 0.6) * l1, y1 = y + sin(a * 0.6) * l1, b = a - 0.25 - (1 - o) * 1.3, x2 = x1 + cos(b) * l2, y2 = y1 + sin(b) * l2;
+      const p = new Path2D(); p.moveTo(8, y); p.lineTo(x1, y1); p.lineTo(x2, y2); c.lineCap = c.lineJoin = 'round'; c.strokeStyle = q.ln; c.lineWidth = 6.6; c.stroke(p); c.strokeStyle = i % 2 ? q.m : mx(q.m, q.s, 0.35); c.lineWidth = 4.2; c.stroke(p); line(p, q.l, 1, 0.5); if (claws) horn(x2, y2, b, 4 + claws * 8, 4, -0.7, pal('#2a1a24'), 0);
+    }
+    form(P('M-2,-5.4 C4,-7.5 10,-7.5 11.5,-5 C12.6,0 12,5 10,6.6 C5,7.4 0,6 -2,4.8Z'), q, 2.4, 1.4); if (!glove) fill('M-6,-3.6 L2,-4.4 L2,4 L-6,3.4Z', pl.m);
+    form(sm([[2, -5], [6, -9 - o * 3], [10 + o * 2, -11 - o * 4], [12 + o, -9 - o * 3], [9, -5], [5, -2]]), q, 1.4, 1.1);
+  }
+  const FOOT = 'M-4.6,-6 C-6,-3 -11,1 -11,5 C-11,8 -9,9.5 -6,9.5 L20,9.5 C25,9 24,4 18,2 C12,0 7,-3 4.8,-6Z';
+  // Босая или обутая стопа, щиколотка в (0,0), подошва на y = 9
+  function foot(pl, t, cr) {
+    if (t === 7) { const m = t === 7 ? matPal(7) : pl; (t === 7 ? met : form)(P('M-8,-7 C-12,0 -14,6 -12,9.5 L20,9.5 C24,6 18,1 10,-1 L7,-8Z'), m, t === 7 ? 14 : 4, t === 7 ? 4 : 1.7, 0); for (const x of [8, 14, 20]) horn(x, 5, 0.42, 13, 7, 0.4, pal('#2a1a24'), 0); horn(-10, 4, 2.7, 10, 6, -0.6, pal('#2a1a24'), 0); return; }
+    form(P(FOOT), pl, 3, t === 0 || t === 1 ? 0 : 1.6, () => { br(pl.d, 1, [[-5, -2, -2, 1, -4, 5]], 0.6); br(pl.l, 1.2, [[5, -4, 10, 1, 17, 3]], 0.7); });
+    br(pl.ln, 0.7, [[14, 4, 16, 6, 15, 9.5], [17, 4, 19, 6, 18.4, 9.5], [20.4, 5, 21.6, 7, 21, 9.5]], 0.9);
+    footTop(pl, t, cr);
+  }
+  function footTop(pl, t, cr) {
+    if (cr > 0.45 && t < 3) for (const x of [16, 20, 23]) horn(x, 6.5, 0.3, 10 * cr + 1, 3.5 + cr * 2, 0.4, pal('#2a1a24'), 0);
+    if (!t) return; const id = typeof t === 'string', lt = pal(t === 1 ? '#8a5a30' : t === 2 ? '#6b3d20' : t === 6 || t === 'laurel' ? '#8e1f2c' : t === 'frost' ? '#e4e9f2' : t === 'viper' || t === 'cobra' ? '#2c4a34' : t === 'forge' ? '#2a1a1c' : '#5a3220');
+    form(P('M-11.5,7 L24,7 L23,11 L-11.5,11Z'), lt, 1.4, 1);
+    if (t === 1) { line('M8,-3 L13,8 M12,-1 L3,8 M-7,2 L8,-3 M16,2 l4,6', lt.ln, 4); line('M8,-3 L13,8 M12,-1 L3,8 M-7,2 L8,-3 M16,2 l4,6', lt.m, 2.8); return; }
+    // калига: пятка и подъём в ремнях, пальцы открыты
+    form(P('M-8,-10 C-8,-4 -12,1 -11.5,8 L-3,8 C-3,3 0,1 3,3 L4,8 L7.6,8 L7,1 L11,8 L14.6,8 L10.6,-1 L15,1.6 L17,8 L20,8 C20,3 14,-1 8.6,-4 L8,-10Z'), lt, 2.4, 1.4, () => { br(lt.l, 1.2, [[-7, -6, 0, -3, 8, -7]], 0.7); });
+    if (t > 2 || id) { const m = matPal(t); met(P('M-9,-12 L9,-12 L9.4,-7.6 L-9.4,-7Z'), m, 8, 0, -10, 1.3); rivets([[-7, 4], [5, 5], [12.6, 5]], m, 1.2); }
+  }
+
+  // ---------- Броня рук и ног (в системе кости: x вдоль, −y вперёд) ----------
+  // Маника: набегающие полосы от плеча к кисти. x0..x1 вдоль кости, w0..w1 полуширина
+  function manica(pl, x0, x1, w0, w1, n, trim) { for (let i = n - 1; i >= 0; i--) { const a = x0 + ((x1 - x0) * i) / n, b = a + ((x1 - x0) / n) * 1.45, u = lerp(w0, w1, i / n), v = lerp(w0, w1, (i + 1) / n); met(new Path2D(`M${a},${-u} C${a + 2.6},${-u * 0.4} ${a + 2.6},${u * 0.4} ${a},${u} L${b},${v + 0.8} C${b + 3},${v * 0.4} ${b + 3},${-v * 0.4} ${b},${-v - 0.8}Z`), pl, 12, (a + b) / 2, 0, 1.2, () => { if (trim) line(new Path2D(`M${b - 1},${-v} C${b + 2},${-v * 0.4} ${b + 2},${v * 0.4} ${b - 1},${v}`), trim, 1.3); }); } }
+  // Чешуйчатый рукав
+  const squama = (pl, x0, x1, w0, w1, s = 6) => met(new Path2D(`M${x0},${-w0} C${lerp(x0, x1, 0.5)},${-w0 - 1.5} ${x1 - 4},${-w1 - 1} ${x1},${-w1} L${x1},${w1} C${x1 - 4},${w1 + 1} ${lerp(x0, x1, 0.5)},${w0 + 1.5} ${x0},${w0}Z`), pl, 14, (x0 + x1) / 2, 0, 1.6, () => { scales(x0 - 4, -18, x1 + 4, 18, s, pl.ln, 0.75); });
+  const straps = (xs, col = '#4d2a18') => { const q = pal(col); for (const x of xs) form(new Path2D(`M${x},-12.6 C${x + 1.4},-5 ${x + 1.4},5 ${x},12.6 L${x + 4},12 C${x + 5.4},5 ${x + 5.4},-5 ${x + 4},-12Z`), q, 1.4, 1); };
+  const bracer = (pl, col, fn) => { met(P('M3,-11 C14,-13 25,-9.6 32,-8.8 L34,0 L32,8.8 C22,10 11,12.4 3,11.6Z'), pl, 13, 16, 0, 1.7, fn); for (const x of [6, 27]) fill(new Path2D(`M${x},-14 h3 v28 h-3Z`), col, 0.9); };
+  const FORE = {
+    1(pl) { const q = pal('#d2c19c'); form(P('M8,-9.6 C16,-10 25,-7.4 32,-6 L33,5.6 C24,7 16,9.6 8,9.4Z'), q, 3, 1.3, () => { br(q.d, 0.8, [[8, -2, 12, -6, 18, -10], [8, 7, 15, 1, 22, -8], [14, 9, 20, 3, 27, -7], [20, 9, 26, 3, 32, -5]], 0.75); specks(9, 3, 8, -8, 24, 16, '#8e1a22', 0.5, 1.6); }); form(new Path2D(`M9,7 C6,14 ${10 + S.dyn.bx * 8},19 ${5 + S.dyn.bx * 14},25 L${10 + S.dyn.bx * 14},24 C14,18 12,12 13,7Z`), q, 1.5, 1); },
+    2(pl) { form(P('M4,-11 C14,-13 25,-9 31,-7.5 L32,7 C23,9 12,12 4,11.4Z'), pl, 3.4, 1.6, () => { br(pl.d, 1, [[6, -12, 8, 0, 6, 12], [29, -9, 30.4, 0, 29, 8]], 0.8); line('M10,-3 l5,5 m0,-5 l-5,5 M17,-3 l5,5 m0,-5 l-5,5 M24,-2.6 l4,4 m0,-4 l-4,4', pl.t, 1.3); wear(7, 4, 5, -9, 24, 18, pl.d, 0.7); }); },
+    3(pl) { met(P('M-3,-12 C8,-14 22,-9 31,-8.5 L34,0 L32,9 C22,9.4 10,12.6 1,13.5 L-8,8 C-6,0 -7,-6 -3,-12Z'), pl, 13, 14, 0, 1.7, () => { br(pl.s, 1.2, [[-4, 1, 14, -3, 32, 0], [2, -13, 5, 0, 1, 13], [27, -9, 29, 0, 27, 9]]); br(pl.hi, 0.8, [[-4, -1.4, 14, -5.4, 31, -2]]); specks(8, 6, -4, -10, 34, 22, '#4a8a6a', 0.5, 1.4); }); },
+    4(pl, far) { if (far) bracer(pl, '#4a3226'); else { manica(pl, -3, 32, 11.6, 8.2, 6); straps([5, 20]); } },
+    5(pl, far) { if (far) bracer(pl, pl.t, () => scales(0, -14, 36, 14, 6, pl.ln, 0.6)); else { squama(pl, -3, 31, 11.8, 8.6); met(P('M27,-9.4 L33,-9.6 L33,9.2 L27,9.2Z'), GOLD, 10, 30, 0, 1.3); } },
+    6(pl, far) { if (!far) manica(pl, -4, 14, 12, 10.6, 3, pl.t); met(P('M8,-11.8 C18,-13 25,-9.8 32,-9 L35,0 L32,8.8 C22,10 14,12 8,11.6Z'), pl, 13, 20, 0, 1.7, () => { fill('M10,-14 h3.4 v28 h-3.4Z', pl.t); line('M16,3 q3,-9 6,-3 t6,-3 t5,1', pl.s, 1.2); line('M16,4.4 q3,-9 6,-3 t6,-3 t5,1', pl.hi, 0.6); }); form(P('M23,-7 L27.6,-3 L23,1 L19,-3Z'), pal('#c01f3a'), 1.4, 1); },
+    boar(pl, far) { if (far) { bracer(pl, '#3c2216'); return; } manica(pl, -3, 32, 11.8, 8.6, 5); straps([3, 21], '#3c2216'); },
+    hook(pl) { manica(pl, -3, 32, 11.6, 8.4, 6); specks(12, 5, -2, -10, 34, 20, '#4a9a84', 0.6, 1.5); },
+    frost(pl) { bracer(pl, '#f2f8ff', () => line('M10,-6 l6,6 l-6,6 M20,-6 l6,6 l-6,6', '#f2fbff', 1.2, 0.8)); shard(10, 8, 2.6, 15, 7); shard(18, 8, 2.45, 11, 6); },
+    cobra(pl) { squama(VIP, -3, 20, 11.6, 9.4, 5.4); met(P('M17,-9.4 L32,-8.8 L32,8.4 L17,9.6Z'), pl, 11, 24, 0, 1.5, () => line('M21,-10 v22 M28,-10 v22', '#1f7a6a', 2.4)); },
+    forge(pl) { bracer(pl, '#2a1a1c', () => { for (let i = 0; i < 9; i++) dot(4 + ((i * 11) % 28), -8 + ((i * 7) % 16), 2, pl.d, 0.4); }); crack('M9,-2 L15,2 L20,-3 L26,2', 0.9); },
+    laurel(pl) { bracer(pl, '#5a1a86', () => { for (let i = 0; i < 4; i++) line(new Path2D(`M${11 + i * 4},4 q3,-5 6,-6 M${11 + i * 4},4 q4,0 6,-1`), pl.s, 1.1); }); form(P('M18,-7 L23,-2 L18,3 L13,-2Z'), pal('#c01f3a'), 1.4, 1.1); },
+    net(pl, far) { // маника Нереи: узлы сети и бронзовые полосы
+      manica(pl, -3, 30, 11.8, 8.6, 5); const r = pal('#d8c79c'); const q = 'M-2,-11 L8,0 L-1,11 M8,-12 L18,0 L8,12 M18,-10 L28,0 L18,10 M8,0 L0,-10 M18,0 L9,-11 M28,0 L19,-10 M8,0 L0,10 M18,0 L9,11 M28,0 L19,9'; line(q, r.ln, 2.4); line(q, r.m, 1.3); rivets([[8, 0], [18, 0]], metPal('#7c858c', '#d6dee4', '#3c424c'), 1.6); },
+    7(pl) { horn(4, 6, 2.5, 26, 11, 0.9, pal('#4a3b52'), 4); horn(14, 8, 2.35, 15, 8, 0.8, pal('#4a3b52'), 3); met(P('M-4,-10 L6,-14 L12,-10 L20,-12 L25,-8 L34,-10 L37,0 L34,9 L24,8 L16,12 L8,10 L-4,12 L-9,2Z'), pl, 14, 14, 0, 1.8, () => br(pl.l, 1, [[6, -13, 9, 0, 6, 12], [20, -12, 23, 0, 17, 11]])); crack('M0,2 L8,-1 L13,3 L21,-1 L31,2', 1); },
+  };
+  const UPARM = {
+    3(pl, far) { if (!far) { const q = pal('#c9b58e'); form(P('M8,-12.6 C16,-13.6 28,-11.6 36,-9 L36,8.4 C26,11 16,12 8,12Z'), q, 3, 1.4, () => quilt(4, -14, 38, 14, 7, q.d, 0.5)); straps([13, 25], '#7a1f1f'); } },
+    4(pl, far) { if (!far) manica(pl, 4, 38, 12.8, 10, 6); }, 5(pl, far) { if (!far) squama(pl, 4, 38, 13, 10); }, 6(pl, far) { if (!far) manica(pl, 6, 38, 12.8, 10.6, 5, pl.t); },
+    boar(pl, far) { if (!far) manica(pl, 6, 38, 13, 10.4, 5); }, hook(pl, far) { if (!far) manica(pl, 5, 38, 12.8, 10, 6); }, cobra(pl) { line('M17,-11 C22,-4 16,2 21,10 M23,-11 C28,-4 22,2 27,10', pl.ln, 5); line('M17,-11 C22,-4 16,2 21,10 M23,-11 C28,-4 22,2 27,10', pl.l, 3); }, laurel(pl) { met(P('M16,-13 L25,-12 L25,12 L16,12.6Z'), pl, 12, 20, 0, 1.4, () => line('M20.5,-13 v26', '#5a1a86', 2)); }, net(pl, far) { if (!far) manica(pl, 5, 38, 12.8, 10, 5); },
+    7(pl) { met(P('M6,-11 L14,-15 L18,-11 L27,-12 L32,-8 L32,8 L22,12 L16,9 L6,12Z'), pl, 13, 18, 0, 1.6); crack('M8,1 L16,-3 L21,2 L29,-1', 0.9); } };
+  // Чеканная солнечная розетка
+  const rosette = (x, y, r, pl) => { const q = new Path2D(); for (let i = 0; i < 20; i++) { const a = (i * PI) / 10, R2 = i % 2 ? r * 0.62 : r; q[i ? 'lineTo' : 'moveTo'](x + cos(a) * R2, y + sin(a) * R2); } q.closePath(); met(q, pl, r, x, y, 1.1); met(new Path2D(`M${x - r * 0.42},${y} a${r * 0.42},${r * 0.42} 0 1,0 ${r * 0.84},0 a${r * 0.42},${r * 0.42} 0 1,0 ${-r * 0.84},0`), pl, r * 0.5, x, y, 1, () => dot(x, y, r * 0.2, pl.t)); };
+  // Высокая гладиаторская понож: наколенник, ребро, стёганый край
+  function greave(pl, fn, face) { const q = pal('#cdbb92'); form(P('M2,-12 C16,-13.6 34,-10.6 48,-9.6 L49,9 C36,12 24,15.4 13,15 L2,12Z'), q, 3, 1.3); met(P('M5,-10.4 C18,-12.6 34,-9.6 47,-8.4 L48.6,0 L47,7.4 C35,9 24,12.6 14,12.4 L5,10Z'), pl, 14, 24, 0, 1.7, () => { br(pl.s, 1.3, [[8, -2, 26, -5, 47, -2]]); br(pl.hi, 0.9, [[8, -4, 26, -7, 46, -4.4]]); if (fn) fn(); });
+    met(P('M-12,-5 C-10,-14 0,-17 8,-12 L12,0 L8,9 C0,13 -9,11 -12,4Z'), pl, 14, 0, -2, 1.6, () => { if (!face) { line('M-6,-7 C1,-9 6,-4 5,1 C4,6 -2,7 -6,5', pl.s, 1.4); return; } rosette(0, -1, 7, pl); }); }
+  const SHIN = {
+    1() { const l = pal('#8a5a30'); line('M44,-6 L30,7 M44,6 L30,-6 M30,-6 L18,11 M30,8 L17,-7 M16,-8 L15,11', l.ln, 3.6); line('M44,-6 L30,7 M44,6 L30,-6 M30,-6 L18,11 M30,8 L17,-7 M16,-8 L15,11', l.m, 2.2); },
+    2(pl) { form(P('M4,-9 C14,-11 32,-8 45,-7 L46,7 C36,10 24,14 14,13 C9,13 5,11 3,9Z'), pl, 3.6, 1.6, () => { br(pl.d, 1, [[12, -10, 15, 0, 12, 13], [36, -8, 38, 0, 36, 9]], 0.8); line('M16,-6 L20,8 M22,-6 L18,8 M24,-6 L29,8 M31,-6 L26,8', pl.t, 1.2, 0.9); wear(8, 3, 5, -8, 38, 18, pl.d, 0.6); }); form(P('M-3,-9 C3,-12 9,-11 11,-8 L10,8 C5,9 0,8 -4,6Z'), pal('#a98a62'), 3, 1.3); },
+    3(pl) { met(P('M-10,-8 C-6,-14 2,-13 6,-11 C18,-13 34,-9 46,-8 L48,2 L45,8 C35,9 24,13 14,13 C6,12 -2,9 -8,8Z'), pl, 14, 18, 0, 1.7, () => { br(pl.s, 1.3, [[8, -2, 26, -5, 46, -2], [6, -12, 9, 0, 5, 12], [14, 9, 24, 7, 34, 6]]); br(pl.hi, 0.8, [[8, -4, 26, -7, 45, -4.4]]); line('M-5,-7 C0,-9 3,-4 2,0 C1,4 -3,5 -6,4', pl.s, 1.3); specks(10, 9, 0, -10, 44, 22, '#4a8a6a', 0.45, 1.4); }); },
+    4(pl) { greave(pl); }, 5(pl) { greave(pl, () => { scales(14, -14, 48, 16, 7, pl.ln, 0.55); }); met(P('M41,-9.4 L47,-9 L47,8.6 L41,9.6Z'), GOLD, 9, 44, 0, 1.3); },
+    6(pl) { greave(pl, () => { line('M14,3 q5,-10 9,-3 t9,-3 t9,-2 t8,0', pl.s, 1.3); line('M14,4.4 q5,-10 9,-3 t9,-3 t9,-2 t8,0', pl.hi, 0.7); fill('M41,-12 h4 v24 h-4Z', pl.t); }, true); },
+    boar(pl) { greave(pl); }, hook(pl) { greave(pl, () => { specks(16, 5, 0, -12, 46, 24, '#4a9a84', 0.6, 1.6); line('M20,-8 C28,-2 28,2 20,8 M28,-8 C36,-2 36,2 28,8', pl.s, 1.4); }); },
+    frost(pl) { greave(pl, () => line('M18,-2 L42,-4 M24,-3 l5,-5 M24,-3 l6,4 M33,-3.6 l5,-4 M33,-3.6 l6,4', '#f2fbff', 1.1, 0.85)); locks([[43, -7, 0.2, 11, 10, 0], [43, -1, 0.1, 12, 10, 0], [43, 5, 0, 11, 10, 0]], pal('#e9eef6'), 0, 1.2); },
+    cobra(pl) { greave(VIP, () => scales(8, -14, 48, 16, 6, VIP.ln, 0.6)); met(P('M40,-9 L46,-8.6 L46,8.4 L40,9.4Z'), pl, 9, 43, 0, 1.3); },
+    forge(pl) { greave(pl); crack('M14,2 L20,-3 L27,3 L36,-1', 1); }, laurel(pl) { greave(pl, () => { fill('M41,-12 h4 v24 h-4Z', '#5a1a86'); line('M16,6 q4,-7 8,-2 t8,-2 t8,0', pl.s, 1.4); }, true); },
+    viper(pl) { // змея обвивает голень, голова на колене
+      greave(pl, () => scales(6, -14, 48, 16, 6, pl.ln, 0.4)); const g = 'M44,9 C36,4 36,-6 42,-9 M33,11 C25,5 25,-7 31,-10 M22,13 C14,6 13,-8 19,-12'; line(g, GOLD.ln, 7); line(g, GOLD.m, 4.6); line(g, GOLD.l, 1.6); form(P('M8,-8 C2,-13 -8,-12 -13,-4 C-14,2 -9,6 -4,5 C2,8 8,4 11,-2Z'), pal('#d9b04a'), 3, 1.6, () => { dot(-5, -5, 1.9, '#a3162a'); dot(-3, 2, 1.5, '#a3162a'); }); },
+    7(pl) { horn(2, -8, -2.6, 22, 11, 0.7, pal('#4a3b52'), 4); horn(20, 11, 2.0, 14, 8, 0.8, pal('#4a3b52'), 3); horn(32, 9, 2.0, 11, 7, 0.8, pal('#4a3b52'), 2); met(P('M-10,-6 L-4,-14 L6,-12 L14,-15 L20,-10 L32,-12 L38,-8 L48,-10 L48,8 L36,9 L28,13 L14,14 L4,10 L-8,8Z'), pl, 15, 18, 0, 1.8, () => br(pl.l, 1, [[14, -14, 17, 0, 13, 13], [32, -12, 34, 0, 29, 12]])); crack('M-4,0 L6,-3 L12,2 L22,-3 L30,1 L42,-2', 1); },
+  };
+  // Набивная обмотка бедра: защита гладиатора вместо лат
+  const fascia = (col, m) => { const q = pal(col); form(P('M14,-17 C24,-17.6 35,-14 43,-11.6 L43,9 C34,12.6 24,14.6 14,14.6Z'), q, 4, 1.5, () => quilt(8, -20, 46, 18, 8, q.d, 0.6)); for (const x of [20, 34]) if (m) met(new Path2D(`M${x},-17 L${x + 4},-16.4 L${x + 4},13.6 L${x},14.2Z`), m, 14, x, 0, 1.1); else form(new Path2D(`M${x},-17 L${x + 3.6},-16.4 L${x + 3.6},13.6 L${x},14.2Z`), pal('#4d2a18'), 1.2, 1); };
+  const THIGH = {
+    4() { fascia('#b9a67e'); }, 5() { fascia('#a8323a'); }, 6(pl) { fascia('#e2d2a8', pl); }, boar() { fascia('#8a6a48'); }, forge() { fascia('#5a3a34'); }, laurel(pl) { fascia('#6a2a94', pl); }, viper() { fascia('#3f6a4a'); },
+    7(pl) { met(P('M6,-15 L16,-20 L22,-15 L34,-17 L42,-11 L40,9 L28,13 L20,10 L8,15Z'), pl, 18, 25, 0, 1.8, () => br(pl.l, 1, [[20, -17, 24, 0, 18, 13]])); crack('M10,0 L18,-5 L24,1 L36,-4', 1); },
+  };
+  // Наплечники в системе плеча, наружу −x
+  const plate = (pl, r = 1) => met(P('M-20,9 C-25,-10 -10,-23 3,-21 C16,-19 20,-6 17,8 C7,3 -8,3 -20,9Z'), pl, 20 * r, -2, -6, 1.8, () => { br(pl.s, 1.4, [[-19, 3, -4, -4, 17, 3]]); br(pl.hi, 1, [[-20, 0, -4, -8, 17, 0]]); });
+  const tabs = (col, m) => { for (let i = 0; i < 5; i++) form(P(`M${-16 + i * 6},4 h6 l0.6,14 l-3.4,3 l-3.4,-3Z`), pal(col), 2, 1.1, () => m && dot(-13 + i * 6, 15, 1.3, m.l)); };
+  const lionPaul = (pl) => { met(P('M-21,8 C-26,-10 -12,-24 2,-22 C16,-20 20,-6 17,8 C6,3 -8,3 -21,8Z'), pl, 20, -2, -6, 1.7, () => line('M-20,5 C-8,0 6,0 16,5', pl.s, 1.5)); rosette(-1, -8, 8.4, pl); };
+  const PAUL = {
+    2(pl) { for (let i = 2; i >= 0; i--) form(P(`M${-15 + i},${-8 + i * 7} C${-8},${-16 + i * 7} 8,${-15 + i * 7} 13,${-6 + i * 7} L12,${3 + i * 7} L6,${6 + i * 7} L0,${3 + i * 7} L-7,${7 + i * 7} L-15,${3 + i * 7}Z`), pl, 3, 1.4, () => line(P(`M${-13},${-1 + i * 7} C-6,${-7 + i * 7} 6,${-7 + i * 7} 11,${-1 + i * 7}`), pl.t, 0.9, 0.8)); },
+    3(pl) { for (let i = 0; i < 4; i++) form(P(`M${-13 + i * 6},4 h6 l0.6,14 l-3.4,3 l-3.4,-3Z`), pal('#7a1f1f'), 2, 1.1); met(P('M-17,8 C-22,-10 -8,-20 3,-18 C14,-16 17,-4 14,7 C6,3 -8,3 -17,8Z'), pl, 18, -1, -5, 1.7, () => { line('M-16,3 C-8,-2 6,-2 14,3', pl.s, 1.5); line('M-2,-8 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0', pl.s, 1.4); specks(8, 5, -18, -18, 32, 26, '#4a8a6a', 0.5, 1.4); }); },
+    4(pl) { for (let i = 3; i >= 0; i--) met(P(`M${-16 + i * 0.8},${-6 + i * 6.4} C-9,${-18 + i * 6.4} 8,${-17 + i * 6} ${14 - i * 0.4},${-6 + i * 6} L${13 - i * 0.4},${2 + i * 6} C6,${-5 + i * 6} -8,${-5 + i * 6.4} ${-16 + i * 0.8},${3 + i * 6.4}Z`), pl, 13, 0, -6 + i * 6, 1.4); rivets([[-11, -7], [9, -8], [-11, 0], [10, -2], [-10, 7]], pl, 1.2); },
+    5(pl) { for (let i = 0; i < 5; i++) form(P(`M${-16 + i * 6},8 h6 l0.6,13 l-3.4,3 l-3.4,-3Z`), pal('#a3162a'), 2, 1.1); met(P('M-20,12 C-24,-8 -10,-21 2,-19 C14,-17 18,-5 16,11 C6,7 -8,7 -20,12Z'), pl, 20, -2, -5, 1.7, () => scales(-26, -24, 22, 16, 7, pl.ln, 0.8)); line('M-20,11 C-8,6 6,6 16,10', GOLD.ln, 5); line('M-20,11 C-8,6 6,6 16,10', GOLD.l, 2.8); },
+    6(pl) { for (let i = 0; i < 5; i++) form(P(`M${-16 + i * 6},7 h6 l0.6,14 l-3.4,3 l-3.4,-3Z`), pal(pl.t), 2, 1.1, () => dot(-13 + i * 6, 18, 1.3, pl.l)); lionPaul(pl); },
+    boar(pl) { tabs('#4a2c1c', pl); plate(pl); specks(10, 3, -20, -20, 36, 26, pl.t, 0.5, 1.6); horn(-2, -10, -1.75, 13, 7, 0, pl, 0); },
+    hook(pl) { tabs('#7a1b28', pl); plate(pl); specks(14, 3, -20, -20, 36, 26, '#4a9a84', 0.6, 1.8); const b = pal('#e6dabc'); form(P('M-9,-4 C-10,-13 6,-14 6,-4 C4,0 -6,0 -9,-4Z'), b, 2, 1.2, () => line('M-1.5,0 L-7,-8 M-1.5,0 L-4,-11 M-1.5,0 L1,-11 M-1.5,0 L4,-8', b.d, 1)); },
+    frost(pl) { plate(pl); shard(-8, -10, -2.5, 27, 12); shard(1, -14, -1.95, 31, 12); shard(9, -12, -1.4, 20, 9); locks([[-15, 4, 2.0, 15, 13, 0.2], [-8, 3, 1.7, 15, 13, 0.1], [0, 3, 1.5, 14, 13, 0], [8, 4, 1.2, 14, 12, -0.1]], pal('#e9eef6'), 0.15, 1.3); },
+    cobra(pl) { for (let i = 2; i >= 0; i--) met(P(`M${-19 + i * 2},${2 + i * 5} C${-14},${-13 + i * 5} 4,${-15 + i * 5} 12,${-5 + i * 5} L8,${4 + i * 5} L2,${i * 5} L-4,${6 + i * 5} L-11,${2 + i * 5}Z`), i % 2 ? VIP : pl, 14, -3, -4 + i * 5, 1.4); },
+    forge(pl, near) { const b = pal('#33262e'); horn(-9, -14, -2.1, 24, 15, 0.4, b, 0); horn(4, -18, -1.6, 19, 13, 0.2, b, 0); if (near) horn(-17, -4, -2.7, 18, 13, 0.4, b, 0); tabs('#3a2026', pl); plate(pl); rivets([[-14, 1], [-5, -3], [5, -3], [13, 1]], pl, 1.8); crack('M-14,-9 L-6,-13 L0,-7 L8,-14', 1.3); },
+    laurel(pl) { tabs('#5a1a86', pl); lionPaul(pl); },
+    stove(pl) { tabs('#3a2420', pl); plate(pl); rivets([[-14, 1], [-5, -3], [5, -3], [13, 1]], pl, 1.7); crack('M-10,-10 L-3,-13 L3,-8 L9,-12', 0.9); },
+    7(pl, near) { const b = pal('#4a3b52'); if (near) { horn(-10, -8, -2.35, 34, 15, 0.9, b, 6); horn(-15, 2, -2.8, 22, 11, 0.7, b, 4); } horn(4, -14, -1.5, near ? 26 : 22, 12, 0.35, b, 4); met(P('M-21,12 L-22,0 L-16,-6 L-14,-16 L-4,-18 L4,-23 L10,-15 L17,-10 L15,0 L18,9 L8,6 L2,12 L-6,8 L-12,14Z'), pl, 20, -2, -5, 1.9, () => { br(pl.l, 1.1, [[-20, 0, -4, -10, 16, -5], [-14, 9, 0, 0, 16, 6]]); br(pl.d, 1.4, [[-20, 3, -4, -7, 16, -2]]); }); crack('M-14,-4 L-6,-9 L-2,-3 L6,-8 L11,-2 M-2,-3 L-4,6', 1.1); },
+  };
+  // ---------- Торс ----------
+  // b масса 0..1, tw скрутка, bx вдох, e припуск под броню
+  function torsoPath(b, tw, bx, e = 0, fem = 0) {
+    const N = -(16.5 + 23 * b) + 8 * tw - e, X = 15.5 + 19 * b - 4 * tw + e, y = -bx, w = fem * 3;
+    return sm([[-8, -82 + y], [N + 10, -78 - 3 * b + y], [N, -71 + y], [N - 2, -57 + y], [N + 4 + w, -40 + y], [-(15 + 8 * b) - e + w, -22], [-(15.5 + 5 * b) - e + w, -10], [-20 - e - w * 0.7, 3], [-12, 13], [8, 14], [20 + e + w * 0.7, 4], [15.5 + 5 * b + e - w, -10], [16 + 7 * b + e - w, -23], [X + 1 - w, -42 + y], [X + 3, -57 + y], [X - 1, -70 + y], [X - 9, -78 - 2 * b + y], [11, -83 + y]]);
+  }
+  // Мускулатура нагого торса
+  function muscles(pl, K, a = 1) {
+    const { b, tw, bx, N, X } = K, m = (0.4 + 0.6 * b) * a, y = -bx;
+    fill(P('M7,-46 C10,-30 8,-14 5,2 L-20,8 L-28,-40 C-16,-32 0,-34 7,-46Z'), pl.s, 0.28 * a);
+    fill(sm([[N + 5, -66 + y], [-8, -72 + y], [5, -66 + y], [5, -50 + y], [-6, -44 + y], [N + 6, -50 + y]]), pl.l, 0.42 * m); fill(sm([[10, -67 + y], [X - 6, -70 + y], [X, -58 + y], [16, -46 + y], [9, -51 + y]]), pl.l, 0.42 * m);
+    fill(sm([[N + 2, -52 + y], [-10, -41 + y], [6, -45 + y], [7, -40 + y], [-10, -34 + y], [N + 4, -42 + y]]), pl.s, 0.75 * m); fill(sm([[8, -45 + y], [18, -42 + y], [X + 1, -52 + y], [X, -42 + y], [18, -36 + y], [8, -39 + y]]), pl.s, 0.75 * m);
+    br(pl.ln, 1.3 * m + 0.3, [[N + 3, -53 + y, -12, -37 + y, 6, -45 + y], [8, -45 + y, 18, -39 + y, X + 1, -53 + y], [7, -68 + y, 8, -56 + y, 7, -44 + y], [6.4, -40, 7.4, -22, 5, -2]], 0.85 * a);
+    br(pl.ln, 0.95 * m, [[-7, -33, 0, -29, 6, -32], [7, -32, 13, -29, 17, -34], [-7, -23, 0, -19.6, 6, -22], [6.6, -22, 12, -20, 16, -24], [-8, -13, -1, -10, 5, -12], [6, -12, 11, -10.4, 15, -14], [-9, -36, -11, -20, -9, -8], [17, -36, 18.6, -22, 16, -10]], 0.7 * a);
+    br(pl.l, 1.5 * m, [[-6, -28, -1, -26, 4, -28], [8.4, -28, 12, -26, 15.6, -29], [-6, -18, -1, -16, 4, -18]], 0.6 * a);
+    br(pl.ln, 1.1 * m, [[-18, -9, -12, 2, -4, 9], [17, -9, 13, 2, 8, 9], [N + 6, -39, N + 11, -36, N + 13, -30], [N + 9, -33, N + 13, -30, N + 14, -24], [X - 1, -40, X - 5, -36, X - 6, -30]], 0.6 * a);
+    br(pl.s, 1.8, [[-3, -76 + y, N + 14, -76 + y, N + 8, -71 + y], [10, -77 + y, X - 8, -77 + y, X - 5, -71 + y]], 0.8 * a); br(pl.l, 1, [[-3, -78 + y, N + 14, -79 + y, N + 8, -73 + y], [10, -79 + y, X - 8, -79 + y, X - 5, -73 + y]], 0.7 * a); dot(5.6, -8, 1.3, pl.ln, 0.9 * a);
+    if (b < 0.3) br(pl.s, 1.1, [[N + 6, -40, -14, -37, -8, -34], [N + 8, -33, -14, -30, -8, -27], [X - 2, -40, 18, -36, 14, -33]], 0.8);
+  }
+  function scars(pl, sd) { const L = [[[-16, -62, -8, -52, 0, -50], [-12, -28, -2, -24, 2, -14]], [[12, -64, 18, -56, 24, -54], [-14, -20, -6, -22, 2, -28]], [[-20, -48, -14, -50, -8, -58]]][sd % 3]; for (const s of L) { br(pl.d, 1.3, [s], 0.65); br(pl.hi, 0.7, [s.map((v) => v + 0.7)], 0.8); const mx1 = (s[0] + 2 * s[2] + s[4]) / 4, my = (s[1] + 2 * s[3] + s[5]) / 4; br(pl.d, 0.6, [[mx1 - 2, my + 2, mx1, my, mx1 + 2, my - 2], [mx1 + 2, my + 4, mx1 + 4, my + 2, mx1 + 6, my]], 0.6); } }
+
+  // Чешуйчатый доспех с каймой по вороту и подолу
+  function squamaBody(pl, K, tr) { met(K.tp(3.4), pl, 46, 2, -40, 1.9, () => { const q = new Path2D(), h = new Path2D(); let r = 0; for (let y = -88; y < 14; y += 7.4, r++) for (let x = -48 + (r % 2) * 5; x < 48; x += 10) { q.moveTo(x, y); q.quadraticCurveTo(x + 0.6, y + 9, x + 5, y + 10.4); q.quadraticCurveTo(x + 9.4, y + 9, x + 10, y); h.moveTo(x + 2, y + 6.6); h.quadraticCurveTo(x + 5, y + 9.4, x + 8, y + 6.6); } line(q, pl.ln, 1.3, 0.85); line(h, pl.hi, 1, 0.75); fill(P('M7,-46 C10,-30 8,-14 5,12 L-40,12 L-40,-44 C-16,-34 0,-34 7,-46Z'), pl.d, 0.3); wear(8, 14, -34, -80, 66, 80, pl.hi, 0.5); }); line('M-15,-81 C-6,-66 12,-66 19,-81', tr.ln, 6.4); line('M-15,-81 C-6,-66 12,-66 19,-81', tr.m, 4); line('M-15,-82 C-6,-67 12,-67 19,-82', tr.hi, 1.2); }
+  const CUIR = {
+    1(pl, K) { // стёганка: простёганный лён с кожаной окантовкой
+      const q = pal('#cdb98c'), t = pal('#7a4526'); form(K.tp(3), q, 6, 1.8, () => { quilt(-46, -90, 46, 14, 13, q.d, 0.55); for (let y = -78; y < 10; y += 6.5) for (let x = -40 + ((y + 78) % 13 ? 6.5 : 0); x < 42; x += 13) dot(x, y, 0.9, q.d, 0.6); fill('M-24,-22 l13,-3 l2,12 l-13,3Z', '#9a6a44'); line('M-24,-22 l13,-3 l2,12 l-13,3Z', q.ln, 0.9); line('M-25,-19l3,1M-18,-26l1,4M-12,-20l3,-1M-16,-13l1,4', '#efe0bd', 1); specks(24, 6, -30, -10, 56, 24, '#5a3c28', 0.35, 2); });
+      line('M-14,-80 C-6,-64 12,-64 18,-80', t.ln, 5.6); line('M-14,-80 C-6,-64 12,-64 18,-80', t.m, 3.4); line('M4,-66 L4,6', t.ln, 4.4); line('M4,-66 L4,6', t.m, 2.6); for (const y of [-56, -42, -28, -14]) { line(`M-3,${y} h14`, t.ln, 4); line(`M-3,${y} h14`, t.l, 2); }
+    },
+    2(pl, K) { // клёпаная варёная кожа с перевязью
+      const { N, X } = K; form(K.tp(2.5), pl, 6, 1.8, () => {
+        fill(P('M-9,-90 L4,-60 L16,-90Z'), pl.d, 0.9); line('M-9,-84 L4,-59 L15,-86', pl.t, 1.4, 0.8); line('M4,-58 L4,10', pl.ln, 1.6); line('M0,-54 L8,-49 M8,-54 L0,-49 M0,-44 L8,-39 M8,-44 L0,-39 M0,-34 L8,-29 M8,-34 L0,-29 M0,-24 L8,-19 M8,-24 L0,-19', '#d9b98a', 1.3);
+        br(pl.d, 1.2, [[N, -44, -14, -34, 2, -38], [6, -38, 18, -34, X + 2, -46], [-22, -26, -12, -20, 2, -22], [6, -22, 14, -20, 22, -26]], 0.8); wear(26, 11, -34, -80, 66, 86, pl.d, 0.7); wear(14, 12, -34, -80, 66, 86, pl.hi, 0.45);
+      }); const st = pal('#4d2a18'), b2 = P('M-28,-76 L-18,-80 L25,-14 L20,-4Z'); form(b2, st, 1.6, 1.3); rivets([[-18, -70], [-10, -57], [-1, -44], [8, -31], [16, -17]], metPal('#c49a48', '#f0d08a', '#7a5a24'), 1.5); met(P('M-9,-60 L3,-65 L8,-55 L-4,-50Z'), metPal('#c49a48', '#f0d08a', '#7a5a24'), 8, 0, -58, 1.2, () => fill('M-5,-59 L2,-62 L4,-56 L-3,-53Z', st.d));
+    },
+    3(pl, K) { // бронзовая анатомическая кираса с патиной
+      const { X, N } = K; met(K.tp(3), pl, 46, 2, -40, 1.9, () => { muscles(Object.assign({}, pl, { ln: pl.s }), K, 0.95); specks(26, 8, -34, -84, 70, 92, '#4a8a6a', 0.45, 2); fill(P('M-26,-10 C-10,-2 14,-2 26,-12 L26,-4 C12,6 -10,6 -26,-2Z'), pl.s, 0.6); wear(12, 7, -34, -80, 66, 80, pl.hi, 0.6); });
+      line(`M-14,-80 C-6,-66 12,-66 18,-80`, pl.ln, 4.6); line(`M-14,-80 C-6,-66 12,-66 18,-80`, pl.hi, 2.4); line('M-16,-46 q-4,-6 2,-7 q5,0 3,5 M22,-48 q4,-5 -2,-7 q-4,0 -3,5', pl.ln, 1); rivets([[N + 4, -30], [X - 3, -30], [-20, -14], [19, -14]], pl, 1.7);
+    },
+    4(pl, K) { // лорика сегментата: обручи, застёжки посередине, пластины на груди
+      form(K.tp(1.5), pal('#7a1f1f'), 5, 1.7); c.save(); c.clip(K.tp(4.4));
+      for (let i = 4; i >= 0; i--) { const y = -48 + i * 11; met(P(`M-44,${y - 5} C-20,${y + 4} 20,${y + 4} 44,${y - 7} L44,${y + 6} C20,${y + 17} -20,${y + 17} -44,${y + 8}Z`), pl, 11, 0, y + 5, 1.5, () => { specks(5, i + 3, -34, y - 2, 68, 14, pl.t, 0.45, 1.5); wear(4, i + 20, -34, y, 68, 12, pl.hi, 0.6); }); }
+      for (const [d, k] of [['M-46,-92 L-6,-92 L3,-66 L3,-44 C-14,-36 -34,-40 -46,-50Z', -18], ['M14,-92 L48,-92 L48,-52 C36,-40 18,-38 5,-44 L5,-66Z', 24]]) met(P(d), pl, 22, k, -62, 1.7, () => { line(k < 0 ? 'M-46,-66 C-26,-58 -10,-58 2,-62' : 'M46,-68 C30,-60 16,-60 6,-62', pl.s, 1.6); wear(5, k + 40, k - 16, -80, 30, 34, pl.hi, 0.6); }); c.restore();
+      line(K.tp(3.4), pl.ln, 1.5); line('M4,-64 L4,6', pl.ln, 3); for (const y of [-58, -46, -34, -23, -12]) { met(new Path2D(`M-6,${y} L14,${y - 0.6} L14,${y + 5.4} L-6,${y + 6}Z`), BRASS, 6, 4, y + 3, 1.1); dot(-2, y + 3, 1.1, BRASS.ln); dot(10, y + 2.6, 1.1, BRASS.ln); } rivets([[-22, -70], [-22, -52], [-10, -50], [28, -70], [28, -54], [16, -50]], BRASS, 1.7);
+      line('M-13,-82 C-5,-68 11,-68 17,-82', '#3a0f14', 5); line('M-13,-82 C-5,-68 11,-68 17,-82', '#b3262e', 2.8);
+    },
+    5(pl, K) { // лорика скуамата: стальная чешуя, золотая кайма
+      squamaBody(pl, K, GOLD); met(P('M-10,-62 L17,-63 L15,-44 L4,-36 L-7,-44Z'), GOLD, 16, 4, -50, 1.5, () => { line('M4,-60 L4,-40 M-6,-55 L13,-56', GOLD.s, 1.2); }); dot(4, -51, 3, '#a3162a'); dot(5, -52, 1, '#ffb0a0');
+    },
+    6(pl, K) { // золото: солнце, чеканка, багряная лента
+      met(K.tp(4), pl, 46, 3, -40, 1.9, () => { muscles(Object.assign({}, pl, { ln: pl.s }), K, 0.7); line('M-22,-30 q6,-8 9,-1 t8,1 M18,-30 q-4,-8 -8,0 M-20,-16 q8,-7 11,0 t9,0 t9,0 t8,-3', pl.s, 1.5); line('M-22,-28.6 q6,-8 9,-1 t8,1 M-20,-14.6 q8,-7 11,0 t9,0 t9,0 t8,-3', pl.hi, 0.8); });
+      form(P('M20,-84 L28,-74 C16,-50 -4,-26 -26,-10 L-27,-24 C-8,-38 10,-60 20,-84Z'), pal(pl.t), 3, 1.4, () => br(pal(pl.t).d, 1.2, [[24, -78, 6, -44, -26, -18], [22, -80, 2, -44, -27, -22]], 0.7));
+      const q = new Path2D(); for (let i = 0; i < 24; i++) { const a = (i * PI) / 12, r = i % 2 ? 8.4 : 14; q[i ? 'lineTo' : 'moveTo'](6 + cos(a) * r, -54 + sin(a) * r); } q.closePath(); met(q, pl, 14, 6, -54, 1.4); met(P('M-1.5,-54 a7.5,7.5 0 1,0 15,0 a7.5,7.5 0 1,0 -15,0'), pl, 8, 6, -54, 1.1); dot(6, -54, 3.4, '#a3162a'); dot(7, -55, 1.2, '#ff9a8a');
+      line('M-15,-81 C-6,-68 12,-68 19,-81', pl.ln, 5); line('M-15,-81 C-6,-68 12,-68 19,-81', pl.l, 3); rivets([[-10, -74], [-3, -71.4], [5, -71], [12, -73]], metPal('#c01f3a', '#ff8a8a', '#6a0f20'), 1.2);
+    },
+    hook(pl, K) { // бронзовая чешуя в зелени, цепь с морской добычей
+      squamaBody(pl, K, BRASS); patina(40, -36, -80, 72, 86); const { N, X } = K; form(P(`M${N + 1},-72 L${N + 11},-80 L25,-18 L20,-7Z`), pal('#3c2418'), 2, 1.4); chain([[-12, -72], [-10, -65], [-5, -59], [2, -56], [9, -57], [15, -62], [18, -69]], 3);
+      const b = pal('#efe2c4'); form(P('M-6,-52 C-7,-62 11,-62 10,-52 C8,-46 -4,-46 -6,-52Z'), b, 2, 1.4, () => line('M2,-46 L-4,-56 M2,-46 L0,-59 M2,-46 L5,-59 M2,-46 L8,-55', b.d, 1.1)); met(P('M14,-40 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0'), GOLD, 6, 19, -40, 1.2, () => line('M17,-42 h4 v4', GOLD.s, 1)); met(P('M-24,-44 a4.6,4.6 0 1,0 9.2,0 a4.6,4.6 0 1,0 -9.2,0'), GOLD, 6, -19, -44, 1.2);
+      form(poly([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => { const a = -H + (i * PI) / 5, r = i % 2 ? 3.4 : 8; return [-4 + cos(a) * r, -26 + sin(a) * r]; })), pal('#d0603a'), 1.6, 1.3);
+    },
+    frost(m, K) { const { N, X } = K; met(sm([[N + 3, -66], [-12, -72], [4, -62], [18, -72], [X, -66], [X + 5, -52], [18, -34], [17, -14], [22, 2], [-20, 2], [-15, -14], [-16, -34], [N - 2, -50]]), m, 40, 2, -36, 1.8, () => { fill('M-30,-46 C-20,-34 -4,-34 3,-46 C10,-34 24,-36 32,-48 L30,-30 C18,-24 10,-26 3,-32 C-6,-24 -20,-24 -28,-30Z', m.s, 0.6); br(m.hi, 1, [[N, -52, -12, -38, 2, -47], [4, -47, 16, -38, X + 4, -54]]); br(m.d, 1.2, [[3, -58, 4, -30, 2, 0], [-14, -26, -8, -14, -10, 0], [16, -26, 12, -14, 14, 0]], 0.7); line('M-12,-20 L-5,-14 L-12,-8 M14,-20 L9,-14 L14,-8 M-4,-24 L2,-18 L8,-24', '#eaf8ff', 1.4, 0.9); });
+      fr(3, -52, 0, 1, 1, () => { form(P('M0,-9 L6,0 L0,10 L-6,0Z'), ICE, 2.4, 1.5); }); glow(3, -52, 20, '#7fdcff', 0.7 * pulse());
+        },
+    cobra(pl, K) { // чешуя храма и широкий золотой воротник
+      const { N, X } = K; squamaBody(VIP, K, pl); met(P(`M${N - 1},-72 C-16,-88 14,-88 ${X + 2},-73 C${X},-52 16,-40 5,-34 C-8,-40 -22,-50 ${N - 1},-72Z`), pl, 32, 0, -62, 1.8, () => { for (const [k, col] of [[0.78, '#1f7a6a'], [0.56, '#a3162a']]) { const q = new Path2D(`M${(N + 2) * k},-76 C${-20 * k},${-34 - k * 6} ${20 * k},${-34 - k * 6} ${X * k},-76`); line(q, pl.ln, 6.4); line(q, col, 4.4); } }); form(P('M5,-52 L11,-44 L5,-32 L-1,-44Z'), pal('#2fae6a'), 2.6, 1.5); glow(5, -43, 15, '#8fe04a', 0.6);
+    },
+    forge(pl, K) { // нагрудная плита провокатора на цепях, тело вокруг раскалено
+      for (const d of ['M-16,-60 L-26,-84', 'M24,-60 L30,-84', 'M-20,-28 L-44,-22', 'M28,-28 L44,-24']) { line(d, '#1c1220', 7); line(d, '#6b3d28', 4); }
+      met(P('M-24,-72 C-8,-78 18,-78 32,-73 L34,-34 L24,-18 L-14,-17 L-25,-32Z'), pl, 40, 4, -46, 2, () => { for (let i = 0; i < 30; i++) { const x = -22 + ((i * 37) % 54), y = -74 + ((i * 23) % 56); dot(x, y, 3.4, pl.d, 0.22); dot(x + 1, y - 1, 1.8, pl.l, 0.25); } line('M-19,-68 C-6,-72 16,-72 28,-69 L29,-36 L21,-23 L-11,-22 L-20,-34Z', pl.s, 1.8); }); rivets([[-18, -66], [27, -67], [28, -38], [-19, -36], [-9, -22], [19, -23]], pl, 2.4);
+      const h = P('M-8,-58 L18,-59 L18,-50 L9,-47 L8,-36 L16,-30 L-6,-29 L1,-36 L1,-47 L-8,-50Z'); glow(5, -46, 34, EMB, 0.7); line(h, '#17101f', 4.4); fill(h, EMB); c.save(); c.clip(h); glow(5, -46, 18, '#ffd98a', 1); c.restore(); crack('M-8,-50 L-16,-46 L-21,-52 M18,-50 L25,-46 L30,-52', 1.2);
+    },
+    laurel(pl, K) { // мускульная кираса с пылающим сердцем
+      met(K.tp(4), pl, 48, 3, -40, 2, () => { muscles(Object.assign({}, pl, { ln: pl.s }), K, 1); line('M-24,-14 q6,-6 10,1 t9,1 t9,-1 t9,-1 t9,-3', pl.s, 1.6); line('M-24,-12.6 q6,-6 10,1 t9,1 t9,-1 t9,-1 t9,-3', pl.hi, 0.8); });
+      const h = P('M5,-64 L13,-59 L16,-49 L10,-39 L6,-29 L1,-39 L-6,-49 L-3,-59Z'); glow(5, -49, 44, EMB, 0.9); line(h, '#17101f', 4.4); fill(h, EMB); c.save(); c.clip(h); glow(5, -47, 22, '#fff0b0', 1); c.restore(); crack('M-6,-49 L-17,-45 L-23,-51 M16,-49 L24,-45 L29,-51 M6,-29 L3,-19 L8,-9 M-3,-59 L-10,-67 M13,-59 L19,-67', 1.5);
+      line('M-15,-81 C-6,-67 12,-67 19,-81', pl.ln, 6); line('M-15,-81 C-6,-67 12,-67 19,-81', '#5a1a86', 3.6); for (const s of [-1, 1]) fr(s < 0 ? -15 : 24, -72, s * 0.5, s, 1, () => { leaf(0, 0, 0.4, 12, pl); leaf(0, 0, 1.3, 11, pl); });
+    },
+    stove(pl, K) { // закопчённая кираса с печной дверцей
+      met(K.tp(3.4), pl, 46, 2, -40, 1.9, () => { muscles(Object.assign({}, pl, { ln: pl.s }), K, 0.6); specks(50, 8, -36, -84, 72, 92, '#17101a', 0.5, 2.6); wear(12, 7, -34, -80, 66, 80, pl.hi, 0.5); }); met(P('M-12,-62 L19,-63 L20,-34 L-11,-33Z'), pl, 20, 4, -48, 2, () => {}); fill('M-7,-57 L14,-58 L15,-39 L-6,-38Z', '#17101f'); glow(4, -47, 26, EMB, 0.8); for (const x of [-3, 3, 9]) { line(new Path2D(`M${x},-54 v13`), EMB, 4); line(new Path2D(`M${x},-53 v11`), HOT, 1.6); } rivets([[-9, -60], [16, -61], [17, -36], [-8, -35], [-22, -70], [27, -70], [-20, -14], [19, -14]], pl, 1.9); line('M-14,-80 C-6,-66 12,-66 18,-80', pl.ln, 5); line('M-14,-80 C-6,-66 12,-66 18,-80', pl.l, 2.6);
+    },
+    7(pl, K) { // живой панцирь: рёбра, глаз в груди, трещины
+      const b = pal('#4a3b52'); met(K.tp(5), pl, 48, 4, -42, 2, () => { fill(P('M8,-46 C14,-30 12,-10 4,14 L-40,14 L-40,-50Z'), pl.d, 0.45); for (let i = 0; i < 4; i++) { const y = -46 + i * 12; br(pl.ln, 2.2, [[-30, y - 6, -14, y + 8, 4, y + 2], [32, y - 8, 22, y + 6, 8, y + 2]]); br(pl.l, 1, [[-30, y - 3.4, -14, y + 10.6, 4, y + 4.6], [32, y - 5.4, 22, y + 8.6, 8, y + 4.6]], 0.8); } });
+      for (const [x, y, s] of [[-18, -30, -1], [-17, -17, -1], [22, -31, 1], [21, -18, 1]]) horn(x, y, s < 0 ? 2.75 : 0.35, 13, 7, s * 0.7, b, 0);
+      form(P('M-6,-62 C0,-72 14,-72 20,-63 C15,-50 0,-49 -6,-62Z'), pal('#241527'), 2, 1.8); fill('M-2,-61.6 C3,-68 12,-68 16.4,-62.4 C12,-55 3,-54 -2,-61.6Z', EMB); dot(7.4, -61.6, 4.4, HOT); fill('M7.4,-67 C9.6,-63 9.6,-60 7.4,-56 C5.2,-60 5.2,-63 7.4,-67Z', '#170b1c'); glow(7.4, -61.6, 26, EMB, 0.75 * pulse());
+      crack('M-6,-62 L-14,-66 L-19,-58 L-27,-60 M20,-63 L25,-58 L30,-62 M6,-51 L3,-42 L8,-32 L4,-20 L7,-8 M3,-42 L-6,-38 M8,-32 L15,-28', 1.3); horn(-8, -80, -2.1, 15, 8, 0.3, b, 0); horn(16, -81, -1.0, 13, 8, -0.3, b, 0);
+    },
+  };
+
+  // Пояс, набедренник и птеруги; t уровень
+  function waist(v, K, col) {
+    const id = typeof v === 'string', t = id ? 4 : v, L = S.dyn, sw = (i) => L.bx * 9 + sin(T / 420 + i * 0.6) * 0.8 + (K.lean || 0) * -4, gl = K.look && K.look.gl;
+    // балтеус: широкий пояс, главный признак гладиатора
+    const belt = (m, lt) => { form(P('M-24,-12 C-8,-5 12,-5 25,-13 L26,3 C12,10 -8,10 -24,4Z'), pal(lt), 2.4, 1.6); for (const [x, y] of [[-19, -5], [-11.5, -3], [18, -5]]) met(new Path2D(`M${x - 3.4},${y - 4.4} h6.8 v10 h-6.8Z`), m, 7, x, y, 1.1, () => dot(x, y + 0.6, 1.2, m.ln)); met(P('M-5,-9 L12,-9.6 L13,6 L4,8.6 L-5,6.4Z'), m, 11, 4, -2, 1.5, () => { if (v === 7) { dot(4, -1, 3.4, EMB); dot(4, -1, 1.5, HOT); } else line('M0,-4 a4.4,4.4 0 1,0 8.4,0 a4.4,4.4 0 1,0 -8.4,0', m.ln, 1.1); }); };
+    if (t < 3) { // набедренная повязка с узлом
+      const q = pal(col || { murm: '#a83a30', thraex: '#b06a2c', retiar: '#3f7f86', secutor: '#6b5a8a', hoplo: '#3f6f8f' }[gl] || (t ? '#a83a30' : '#c2a878')), s = sw(0); if (t === 2) for (let i = 0; i < 7; i++) { const x = -24 + i * 6.9; form(new Path2D(`M${x},0 L${x + 7},0 L${x + 7.4 + sw(i)},22 L${x + 3.6 + sw(i)},27 L${x - 0.4 + sw(i)},22Z`), pal('#7a4526'), 2, 1.1); }
+      form(new Path2D(`M-21,-4 L22,-5 C24,6 26,14 25,${t === 2 ? 14 : 21} C14,${t === 2 ? 18 : 27} -12,${t === 2 ? 18 : 27} -24,${t === 2 ? 14 : 20} C-24,10 -23,3 -21,-4Z`), q, 5, 1.6, () => br(q.d, 1.8, [[-19, 0, -8, 12, 4, 8], [-21, 6, -8, 20, 4, 12], [22, 0, 14, 10, 6, 8], [24, 8, 14, 18, 6, 12]], 0.65)); form(new Path2D(`M-4,2 L13,1 L${15 + s},30 L${9 + s},27 L${5 + s},35 L${-1 + s},28 L${-6 + s},31Z`), q, 4, 1.5, () => br(q.d, 1.6, [[1, 4, 0, 18, -1 + s, 28], [8, 4, 9, 18, 9 + s, 28]], 0.7));
+      belt(t ? BRASS : metPal('#9a7a50', '#d8b98a', '#5c4424'), t === 2 ? '#54301a' : '#5d3a24'); return;
+    }
+    const m = matPal(v), l = pal(col || (v === 7 ? '#2a1a2e' : { hook: '#7a1b28', laurel: '#5a1a86', forge: '#3a2026', stove: '#3a2420', boar: '#5c3420', frost: '#31598f', cobra: '#1f4a3c', viper: '#2c5a3e', net: '#2f6f78' }[v] || (t === 4 ? '#8e2a26' : '#a3162a'))), n = 7;
+    for (const row of [0, 1]) for (let i = 0; i < n - row; i++) {
+      const x = -24 + row * 3.4 + i * 6.9, s = sw(i) + (i - 3) * 1.3, y = row ? 22 : 31, q = v === 7 ? new Path2D(`M${x},-2 L${x + 7},-2 L${x + 7.4 + s},${y - 7} L${x + 5 + s * 1.2},${y + 6 - (i % 2) * 7} L${x + 3 + s},${y - 2} L${x - 0.4 + s},${y + 2 + (i % 3) * 2}Z`) : new Path2D(`M${x},-2 L${x + 7},-2 L${x + 7.4 + s},${y - 3} L${x + 3.6 + s},${y + 1.5} L${x - 0.4 + s},${y - 3}Z`);
+      form(q, l, 2, 1.1); if (v !== 7) rivets([[x + 3.5 + s * 0.8, y - 5], [x + 3.5 + s * 0.45, y - 13]], m, 1.2);
+    }
+    if (v === 7) form(new Path2D(`M-3,0 L14,0 L${16 + sw(2) * 1.6},38 L${9 + sw(2) * 1.8},30 L${5 + sw(2) * 1.6},44 L${-1 + sw(2) * 1.4},32Z`), pal('#7c1026'), 3, 1.4);
+    belt(m, v === 7 ? '#1a1022' : '#4d2a18');
+  }
+
+  // Плащ: тяжёлая ткань с запаздыванием
+  function cape(col, K, ragged = 0, fur = 0) {
+    const pl = pal(col), L = S.dyn, a = K.T(K.N + 4, -73), b = K.T(K.X - 6, -76), BK = [], FT = [], n = 6, len = K.capeLen || 118;
+    for (let i = 0; i <= n; i++) { const k = i / n, w = Math.pow(k, 1.4), fl = sin(T / 520 - k * 3.4) * k * 4; BK.push([a[0] - 7 - k * 26 * (1 - (K.lie || 0)) + (K.lie || 0) * k * 14 + L.bx * w * 58 + fl, a[1] + k * (len + 6) * (1 - Math.abs(L.bx) * 0.16) + L.by * w * 26]); FT.push([lerp(b[0], a[0] + 30, k) + L.bx * w * 40 + fl * 0.6, b[1] + k * len * (1 - Math.abs(L.bx) * 0.1) + L.by * w * 18]); }
+    const e = BK[n], g = FT[n], hem = []; for (let i = 1; i < 10; i++) { const k = i / 10; hem.push([lerp(e[0], g[0], k) + sin(T / 520 + i) * 1.2, lerp(e[1], g[1], k) + (i % 2 ? 4 + ragged * (6 + (i * 5) % 9) : -2 - ragged * 9)]); }
+    form(sm(BK.concat(hem, FT.slice().reverse())), pl, 9, 2, () => {
+      for (const k of [0.2, 0.42, 0.62, 0.82]) { const q = BK.map((p, i) => [lerp(p[0], FT[i][0], k + 0.05 * sin(i * 1.3 + k * 9)), lerp(p[1], FT[i][1], k)]); br(pl.d, 5, [[q[0][0], q[0][1], q[3][0], q[3][1], q[n][0], q[n][1]]], 0.6); br(pl.l, 2.2, [[q[0][0] + lx * 5, q[0][1], q[3][0] + lx * 6, q[3][1], q[n][0] + lx * 7, q[n][1]]], 0.5); }
+      line(sm(BK.slice(1).concat([hem[1]]), true), pl.l, 1.4, 0.35);
+    });
+    K.fur = fur;
+  }
+  function fur(pts, col, r = 11) { const l = []; pts.forEach(([x, y, a], i) => { l.push([x, y, a, r * 1.7, r, 0.3], [x + 2, y + 1, a + 0.5, r * 1.5, r * 0.9, -0.2]); }); locks(l, pal(col), 0.25, 1.3); }
+  // ---------- Запекание ----------
+  // Боец собирается как кукла: каждая часть (рука при данном сгибе, торс, голова…) один раз рисуется в полном
+  // качестве в свой canvas вместе с контровым светом, в кадре остаются только drawImage.
+  // Ключ: облик бойца | плотность | часть, вариант: сгиб или фаза + направление света (12 шагов).
+  const KITS = {};
+  const BANK = new Map(), LN = 8; let ID = '', PX = 1, budget = 0, spare = 0, total = 0, stamp = 0, WARM = false, FLASH = false; // FLASH: вспышка от удара
+  const R = document.createElement('canvas'), rc = R.getContext('2d');
+  function bake(b, far, K, l, fn) {
+    const k = document.createElement('canvas'), w = (k.width = Math.max(2, Math.ceil((b[2] - b[0]) * PX))), h = (k.height = Math.max(2, Math.ceil((b[3] - b[1]) * PX))), o = [c, lx, ly, T, S];
+    c = k.getContext('2d'); c.setTransform(PX, 0, 0, PX, -b[0] * PX, -b[1] * PX); c.lineJoin = c.lineCap = 'round'; const a = (l * TAU) / LN; lx = cos(a); ly = sin(a); T = 0; S = { dyn: REST, K }; fn();
+    if (far) { c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-atop'; c.fillStyle = 'rgba(42,27,61,.3)'; c.fillRect(0, 0, w, h); }
+    // контровой свет: тёплая полоса чуть внутри контура со стороны источника, холодная с обратной
+    if (R.width < w || R.height < h) { R.width = Math.max(R.width, w); R.height = Math.max(R.height, h); } c.setTransform(1, 0, 0, 1, 0, 0);
+    if (!K.noRim) for (const [s, col, al, i, u] of [[-1, K.rimW || '#ffe9bd', 0.55, 1.5, 3], [1, K.rimC || '#8ea2ff', 0.45, 1.5, 3]]) { const X = lx * s * PX, Y = ly * s * PX; rc.globalCompositeOperation = 'source-over'; rc.clearRect(0, 0, w, h); rc.drawImage(k, X * i, Y * i); rc.globalCompositeOperation = 'destination-out'; rc.drawImage(k, X * u, Y * u); rc.globalCompositeOperation = 'source-in'; rc.fillStyle = col; rc.fillRect(0, 0, w, h); c.globalCompositeOperation = 'source-atop'; c.globalAlpha = al; c.drawImage(R, 0, 0, w, h, 0, 0, w, h); }
+    [c, lx, ly, T, S] = o; total++; return { k, b };
+  }
+  // Нарисовать часть: v номер варианта, box рамка в локальных единицах. Если бюджет кадра исчерпан, берём ближайший готовый вариант.
+  // spare: запас на случай, когда ближайший вариант заметно отличается (в разгар удара budget = 0)
+  function spr(name, v, box, K, fn, far) {
+    const l = ((Math.round((Math.atan2(ly, lx) / TAU) * LN) % LN) + LN) % LN, key = ID + name + (far ? 'f' : ''); let m = BANK.get(key); if (!m) BANK.set(key, (m = new Map())); m.used = stamp;
+    let s = m.get(v * 16 + l);
+    if (!s) {
+      let best = 1e9; if (budget <= 0) for (const q of m.values()) { const d = Math.abs(q.l - l), e = Math.abs(q.v - v) * 1.5 + Math.min(d, LN - d); if (e < best) { best = e; s = q; } }
+      if (budget > 0 || !m.size || (best > 1.5 && spare > 0)) { if (budget > 0) budget--; else spare--; s = bake(typeof box === 'function' ? box() : box, far, K, l, fn); s.v = v; s.l = l; m.set(v * 16 + l, s); }
+    }
+    if (!WARM) {
+      const w = s.k.width / PX, h = s.k.height / PX; c.drawImage(s.k, s.b[0], s.b[1], w, h);
+      if (FLASH) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.85; c.drawImage(s.k, s.b[0], s.b[1], w, h); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
+    }
+    return s;
+  }
+  // Старые облики выгружаются, когда частей становится слишком много
+  function sweep() { if (total < 1400) return; const a = [...BANK].sort((x, y) => x[1].used - y[1].used); for (const [k, m] of a) { if (total < 900 || m.used > stamp - 240) break; total -= m.size; BANK.delete(k); WARMED.clear(); } }
+
+  const DYN = new WeakMap();
+  // Пружина запаздывания: ткань и волосы догоняют тело. Состояние живёт рядом с объектом позы
+  function dynamics(p, x, y, time, dir, sh) {
+    let s = DYN.get(p); if (!s) DYN.set(p, (s = { t: time, x, y, sx: sh[0], sy: sh[1], bx: 0, by: 0, hx: 0, hy: 0, vb: 0, vy: 0, vh: 0, vk: 0 }));
+    let dt = clamp(time - s.t, 0, 60); if (time < s.t || time - s.t > 400) { dt = 0; s.bx = s.by = s.hx = s.hy = s.vb = s.vy = s.vh = s.vk = 0; s.x = x; s.y = y; s.sx = sh[0]; s.sy = sh[1]; } s.t = time;
+    if (dt > 0) {
+      const vx = clamp((((x - s.x) * dir + (sh[0] - s.sx) * 0.8) / dt) * 1.5, -1.1, 1.1), vy = clamp(((y - s.y + (sh[1] - s.sy) * 0.8) / dt) * 1.3, -1, 1); s.x = x; s.y = y; s.sx = sh[0]; s.sy = sh[1];
+      const sp = (v, pos, to, w, z, h) => { const a = v + (w * w * (to - pos) - 2 * z * w * v) * h; return [a, pos + a * h]; }; let left = dt;
+      while (left > 0) { const h = Math.min(8, left); left -= h; [s.vb, s.bx] = sp(s.vb, s.bx, -vx, 0.0085, 0.42, h); [s.vy, s.by] = sp(s.vy, s.by, -vy, 0.009, 0.5, h); [s.vh, s.hx] = sp(s.vh, s.hx, -vx, 0.013, 0.36, h); [s.vk, s.hy] = sp(s.vk, s.hy, -vy, 0.013, 0.45, h); }
+    } return s;
+  }
+  const REST = { bx: 0, by: 0, hx: 0, hy: 0 };
+  // Сгиб колена к опоре: бедро и голень фиксированной длины, стопа в точке ft
+  function knee(h, ft, l1, l2) { const dx = ft[0] - h[0], dy = ft[1] - h[1], d = clamp(hyp(dx, dy), 6, l1 + l2 - 0.4), a = Math.atan2(dx, dy), q = Math.acos(clamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1)); return [h[0] + sin(a + q) * l1, h[1] + cos(a + q) * l1]; }
+  const ang = (a, b) => Math.atan2(b[0] - a[0], b[1] - a[1]);
+
+  const WARMED = new Map();
+  const STEP = 0.14, statics = new Set(Object.values(G.POSES));
+
+  G.drawFighter = (ctx, f, p, o = {}) => {
+    const look = f.look, A = Object.assign({ head: 0, body: 0, arms: 0, legs: 0, shield: 0 }, f.armor, f.worn), kit = KITS[look.form] || {}, special = !!KITS[look.form], dir = o.dir || 1, sc = (look.scale || 1) * (o.scale || 1), cr = look.corrupt || 0;
+    const str = f.stats && f.stats.str != null ? f.stats.str : 4, b = kit.b != null ? kit.b : clamp(1 - Math.exp(-str / 9), 0, 1), bx = (o.breath || 0) * 1.5, wt = o.noWeapon ? null : f.weapon, live = o.time != null && !statics.has(p);
+    const c0 = c, l0 = lx, l1o = ly; c = ctx; T = o.time || 0; lx = 0.8 * dir; ly = -0.6; stamp++; budget = o.bake != null ? o.bake : live ? 2 : 1e9; spare = o.bake === 0 && !WARM ? 1 : 0; if (!(stamp % 60)) sweep();
+    const mt = ctx.getTransform(); PX = clamp(Math.ceil(hyp(mt.a, mt.b) * (ctx.canvas.qk || 1) * sc * 4) / 4, 0.5, 3); // qk: части не печём заново, когда main.js снижает чёткость холста
+    ID = [look.form, look.skin, look.hair, look.hairCol, look.beard, cr, look.patch, look.gl, look.fem, look.noHorn, look.cape, b.toFixed(2), A.head, A.body, A.arms, A.legs, wt ? 1 : 0, PX].join() + '|';
+    // тело облика: tw скрутка плеч
+    const body = (tw) => { const K = Object.assign({ b, tw, bx: 0, N: -(16.5 + 23 * b) + 8 * tw, X: 15.5 + 19 * b - 4 * tw, T: (x, y) => [x, y], ga: 0.52 + 1.02 * b, gl: 0.63 + 0.74 * b, hs: 0.6, hy: -1.5, cr, A, f, look, lean: 0, lie: 0, mood: o.mood }, kit); if (kit.setup) kit.setup(K); K.fem = look.fem ? 1 : 0; K.pl = K.skin ? pal(K.skin) : skinPal(look); K.tp = (e) => torsoPath(K.b, tw, 0, e, K.fem); return K; };
+    const K = body(p.tw || 0), K0 = body(0), pl = K.pl;
+    // ноги
+    let { nl, nk, fl, fk } = p, gn = p.gn == null ? 1 : p.gn, gf = p.gf == null ? 1 : p.gf, ln = p.ln, na = p.na, fa = p.fa;
+    if (o.walk) { const w = o.walk, s = sin(w), q = cos(w); nl = s * 0.72 + 0.06; fl = -s * 0.72 + 0.06; nk = Math.max(0, q) * 1.05 + 0.12; fk = Math.max(0, -q) * 1.05 + 0.12; gn = gf = 0; ln += 0.08 + Math.abs(s) * 0.04; na -= s * 0.32; fa += s * 0.4; }
+    const L1 = 50, L2 = 48, hN = [-9, 0], hF = [9, 0]; let nK = J(hN, nl, L1), nF = J(nK, nl - nk, L2), fK = J(hF, fl, L1), fF = J(fK, fl - fk, L2); let gy = Math.max(nF[1], fF[1]);
+    // опорная ступня не дальше длины ноги: в широкой стойке опускаем таз, а не отрываем стопу
+    for (const [q, h, g] of [[nF, hN, gn], [fF, hF, gf]]) gy = lerp(gy, Math.min(gy, Math.sqrt(Math.max(400, (L1 + L2 - 1) ** 2 - (q[0] - h[0]) ** 2))), g);
+    nF[1] = Math.min(nF[1], gy); fF[1] = Math.min(fF[1], gy); const nA = nF[1] < gy - 1 ? 1 - gn : 0, fA = fF[1] < gy - 1 ? 1 - gf : 0;
+    nF = [nF[0], lerp(nF[1], gy, gn)]; fF = [fF[0], lerp(fF[1], gy, gf)]; nK = knee(hN, nF, L1, L2); fK = knee(hF, fF, L1, L2);
+    const hip = -gy - 9.5, cs = cos(ln), sn = sin(ln), Tt = (x, y) => [x * cs - y * sn, x * sn + y * cs], hx = p.hx || 0, rot = p.rot || 0, lie = Math.abs(rot) / H, claws = cr > 0.55 ? (cr - 0.4) * 1.4 : 0;
+    const nS = Tt(K.N + 5, -67 - bx), fS = Tt(K.X - 5, -68 - bx), ua = K.ua || 36, la = K.la || 34, nE = J(nS, na, ua), nH = J(nE, na + p.ne, la), fE = J(fS, fa, ua), fH = J(fE, fa + p.fe, la), op = p.op == null ? 0.3 : p.op;
+    const D = live ? dynamics(p, o.x || 0, p.y || 0, T, dir, nS) : REST; S = { dyn: D, K };
+
+    // --- части ---
+    const armS = (far, bend, oq) => {
+      const v = Math.round(bend / STEP), a2 = v * STEP, el = [0, ua], ha = [sin(a2) * la, ua + cos(a2) * la], g = K.ga, mg = (kit.mg || 7) + 13 * g, hd = far ? 27 : 8;
+      return spr('arm' + (far ? oq : ''), v, () => [Math.min(0, ha[0] - hd * 0.6) - mg, -mg - 4, Math.max(0, ha[0] + hd * Math.max(0, sin(a2))) + mg, Math.max(ua, ha[1] + hd * Math.max(0, cos(a2))) + mg], K0, () => armPart(K0, { sh: [0, 0], el, ha, a1: 0, a2, far, g, op: oq * 0.25 }), far);
+    };
+    const legS = (far, bend) => { const v = Math.round(bend / STEP), a2 = -v * STEP, k = [0, L1], ft = [sin(a2) * L2, L1 + cos(a2) * L2], g = K.gl, mg = (kit.mg ? 4 : 6) + 15 * g; return spr('leg', v, () => [Math.min(0, ft[0]) - mg, -mg - 2, mg, Math.max(L1, ft[1]) + mg * 0.6], K0, () => legPart(K0, { h: [0, 0], k, ft, a1: 0, a2, far, g }), far); };
+    // спрайт поворачивается так, чтобы конец конечности точно попал в запястье или щиколотку
+    const place = (q, end, a1, sprA2, u, l, fn) => { const e = Math.atan2(sin(sprA2) * l, u + cos(sprA2) * l), t = ang(q, end); fr(q[0], q[1], -(t - e), 1, 1, fn); };
+    const arm = (far) => { const q = far ? fS : nS, h = far ? fH : nH, a1 = far ? fa : na, bd = far ? p.fe : p.ne; place(q, h, a1, Math.round(bd / STEP) * STEP, ua, la, () => armS(far, bd, far ? Math.round(clamp(op, 0, 1) * 4) : 0)); const pr = special ? ln * 0.65 - a1 * 0.15 : ln * 0.8 + clamp(a1, -1, 2.6) * -0.22; if (kit.paul || lvl(A.body) >= 2 || A.arms === 'net' || cr > 0.68) fr(q[0], q[1] - 1, pr, 1, 1, () => spr('paul', 0, kit.pbox || (far ? [-26, -46, 40, 32] : [-44, -50, 28, 32]), K0, () => (kit.paul ? kit.paul(K0, far) : paulPart(K0, far)), far)); };
+    const over = kit.foot ? kit.footOver : lvl(A.legs) >= 2;
+    const leg = (far) => {
+      const h = far ? hF : hN, k = far ? fK : nK, ft = far ? fF : nF, air = far ? fA : nA, a1 = ang(h, k), a2 = ang(k, ft), ra = air ? clamp(-a2 * 0.8, -1.5, 0.7) : 0;
+      const foo = () => { if (!(kit.noFoot && kit.noFoot(far))) fr(ft[0], ft[1], ra, 1, 1, () => { c.transform(1, 0, clamp(Math.tan(clamp(a2 + ra, -1, 1)) * 0.8, -0.8, 0.8), 1, 0, 0); spr('foot', 0, kit.fbox || [-24, -15, 38, 15], K0, () => (kit.foot ? kit.foot(K0, far) : footPart(K0)), far); }); };
+      if (!over) foo(); place(h, ft, a1, -Math.round((a1 - a2) / STEP) * STEP, L1, L2, () => legS(far, a1 - a2)); if (over) foo();
+    };
+    // --- сборка ---
+    // фильтр яркости на каждой части стоил бы сотни миллисекунд, поэтому вспышку даёт сложение цвета
+    ctx.save(); FLASH = !!ctx.filter && ctx.filter !== 'none'; if (FLASH) ctx.filter = 'none'; ctx.translate(o.x || 0, o.y || 0); ctx.scale(sc * dir, sc);
+    if (!o.noShadow) { const s = 1 - clamp(-(p.y || 0) / 260, 0, 0.5); ctx.fillStyle = '#1c1030'; for (const [a, k] of [[0.2, 1.18], [0.3, 0.9]]) { ctx.globalAlpha = a * s; ctx.beginPath(); ctx.ellipse(hx + rot * 58 - dir * 5, 3, (52 + Math.abs(nF[0] - fF[0]) * 0.22 + lie * 48 + (kit.shadow || 0)) * k * s, 11 * k, 0, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1; }
+    // rot поворачивает и свет: лёжа боец освещён с той же стороны экрана
+    fr(hx, (p.y || 0) - lie * 24, rot, 1, 1, () => fr(0, hip, 0, 1, 1, () => {
+      const V = { T: Tt, D, ln, lie, K, K0, sway: (n, y, k, fn, i = 0) => { const sh = clamp(D.bx * k + sin(T / 460 + i) * 0.02, -0.9, 0.9); c.save(); c.translate(0, y); c.transform(1, 0, -0 + sh, 1, 0, 0); c.translate(0, -y); fn(); c.restore(); } };
+      if (kit.back) kit.back(V); if (!special && cr > 0.9) tailPart(V, null, 1, 11);
+      const cp = K.cape !== undefined ? K.cape : look.cape || (A.body === 6 || A.body === 'laurel' ? '#a3162a' : A.body === 7 ? '#4a1230' : null);
+      if (cp) { const a = Tt(K.N + 4, -73), ph = Math.floor(((T / 520 / TAU) % 1) * 20), Ln = (K.capeLen || 118) + 14; c.save(); c.translate(a[0], a[1]); c.transform(1 - lie * 0.7, 0, clamp(D.bx * 0.52, -1, 1), 1 - Math.abs(D.bx) * 0.12 + D.by * 0.1, 0, 0); c.translate(-(K0.N + 4), 73); spr('cape', ph, [K0.N - 44, -84, K0.X + 6, -73 + Ln + 12], K0, () => { T = (ph / 20) * TAU * 520; cape(cp, K0, A.body === 7 || cr > 0.7 ? 1 : 0); }); c.restore(); }
+      arm(true); if (kit.farFx) kit.farFx(V, fH, fa + p.fe, op); leg(true); leg(false);
+      const tq = Math.round((p.tw || 0) * 5);
+      fr(0, 0, ln, 1, 1 + bx / 67, () => { spr('torso', tq, kit.tbox || [K0.N - 20, -97, K0.X + 20, 30], K0, () => torsoPart(body(tq / 5))); if (kit.live) kit.live(K); else if (A.body === 7) glow(7.4, -61.6, 22, EMB, 0.35 * pulse()); });
+      fr(0, 0, kit.waist ? 0 : ln * 0.35, 1, 1, () => V.sway('w', 0, 0.3, () => spr('waist', 0, kit.wbox || [-36, -18, 42, 50], K0, () => (kit.waist ? kit.waist(K0) : waist(typeof A.body === 'string' ? A.body : typeof A.legs === 'string' && A.body < 5 ? A.legs : Math.max(A.body, lvl(A.legs)), K0)))));
+      if (look.gl === 'retiar') fr(fH[0], fH[1], D.bx * 0.5 + sin(T / 520) * 0.03, 1, 1, () => spr('net', 0, [-34, -12, 34, 92], K0, net)); else if (A.shield && !K.noShield) fr(fH[0] + 3, fH[1], ln * 0.5, 1, 1, () => G.drawShield(c, A.shield, T));
+      const nk0 = Tt(5, -78 - bx), hr = ln * 0.4 + p.hd, hp = [nk0[0] + sin(hr + ln * 0.4) * (25 + K.hy) + 2, nk0[1] - cos(hr) * (25 + K.hy)];
+      if (!K.noNeck) fr(nk0[0], nk0[1], -ang(hp, nk0), 1, 1, () => spr('neck', 0, [-24, -24, 24, 12], { ...K0, noRim: 1 }, () => neckPart(K0)));
+      if (kit.collar) fr(nk0[0], nk0[1], ln, 1, 1, () => spr('collar', 0, [-42, -42, 38, 28], K0, () => kit.collar(K0, [0, 0])));
+      const sd = seedOf(look), shut = !o.mood && sin(T / 900 + sd) > 0.988, md = shut ? 'shut' : o.mood || '';
+      fr(hp[0], hp[1], hr, K.hs, K.hs, () => {
+        const hb = kit.hair || hairPart; if (hb) { c.save(); c.translate(0, -20); c.transform(1, 0, clamp(D.hx * 0.45 + sin(T / 430) * 0.025, -1, 1), 1 + D.hy * 0.12, 0, 0); c.translate(0, 20); spr('hair', 0, kit.hairBox || [-88, -104, 62, 72], K0, () => hb(f, K0)); c.restore(); }
+        const ph = kit.phases ? Math.floor(T / 75) % kit.phases : 0; spr('head' + md, ph, kit.hbox || (A.head || cr > 0.35 ? [-66, -120, 72, 74] : [-64, -92, 50, 74]), K0, () => { T = ph * 75; SHUT = shut; const m = shut ? null : o.mood; kit.head ? kit.head(f, m, K0) : headHuman(f, m, true, K0.pl); SHUT = false; });
+      });
+      if (wt) { const wr = H - (na + p.ne + p.nw); fr(nH[0], nH[1], wr, 1, 1, () => G.drawWeapon(c, wt, T)); fr(nH[0], nH[1], wr, 1, 1, () => spr('fist', 0, [-20, -20, 22, 24], K0, () => fistPart(K0))); }
+      else bone([nH[0] - sin(na + p.ne) * 3, nH[1] - cos(na + p.ne) * 3], na + p.ne, 1, () => spr('open', 0, [-8, -20, 36, 20], K0, () => { const g = gloves(K0); hand(g.pl, 0.2, g.gl, g.cl); }));
+      arm(false);
+      if (kit.front) kit.front(V, { fH, fa: fa + p.fe, op }); else if (cr > 0.75) embers(cr);
+    }));
+    ctx.restore(); FLASH = false; c = c0; lx = l0; ly = l1o; S = null;
+  };
+  let SHUT = false;
+  // Прогрев: проигрываем все движения боя на невидимом холсте и печём недостающие части до того, как они понадобятся.
+  // Состав движений повторяет playEv из main.js. Вызов печёт не больше n частей и возвращает true, когда всё готово.
+  const MOVES = [
+    [[[130, 'windThrust'], [80, 'thrust'], [120, 'thrust']], 'yell'], [[[210, 'wind'], [90, 'chop'], [140, 'chop']], 'yell'], [[[80, 'hit'], [170, 'hit']], 'hurt'], [null, null, 1], [null, null, -1],
+    [[[380, 'windBig'], [100, 'slam'], [220, 'slam']], 'yell'], [[[180, 'windKick'], [80, 'kick'], [140, 'kick']], 'yell'], [[], null, 0, 'guard'], [[[80, 'hit'], [200, 'hit']], 'hurt', 0, 'guard'],
+    [[[200, 'castUp'], [120, 'cast'], [260, 'cast']]], [[[170, 'jump'], [230, 'jump'], [60, 'wind'], [90, 'chop'], [140, 'chop']], 'yell'], [[[200, 'taunt'], [700, 'taunt']], 'yell'], [[[250, 'rest'], [450, 'rest']]], [[[200, 'drink'], [350, 'drink']]], [[[100, 'stun'], [500, 'stun']], null, 0, 'stun'],
+    [[[120, 'hit'], [380, 'ko']], 'hurt', 0, 'ko'], [[], 'win', 0, 'win'],
+  ];
+  G.warmFighter = (ctx, f, o, n = 1) => {
+    const m = ctx.getTransform(), id = JSON.stringify([f.look, f.armor, f.worn, f.weapon, f.stats && f.stats.str, o.dir, o.scale, m.a * (ctx.canvas.qk || 1)]); let w = WARMED.get(id);
+    if (!w) { if (WARMED.size > 24) WARMED.clear(); WARMED.set(id, (w = { i: 0, t: 0, time: 0, rig: null })); }
+    const from = total, t0 = performance.now(); WARM = true;
+    try {
+      while (w.i < MOVES.length && total - from < n && performance.now() - t0 < 3) {
+        const [keys, mood, walk, base] = MOVES[w.i]; if (!w.rig) { w.rig = new G.Rig(); if (keys) w.rig.play(keys, base); w.t = 0; w.walk = 0; w.dt = 0; }
+        if (w.dt >= 0) { w.rig.update(w.dt, w.time); w.t += w.dt; w.time += w.dt; if (walk) w.walk += 0.21 * walk; }
+        const had = total; G.drawFighter(ctx, f, w.rig.p, { x: 0, y: 0, dir: o.dir, scale: o.scale, time: w.time, breath: 0, mood, walk: walk ? w.walk || 0.01 : 0, bake: n - (total - from) });
+        w.dt = total > had ? 0 : 16; // пока часть печётся, движение стоит на месте
+        if (total === had && w.t > (walk ? 520 : (keys || []).reduce((a, k) => a + k[0], 0) + 420)) { w.i++; w.rig = null; }
+      }
+    } finally { WARM = false; }
+    return w.i >= MOVES.length;
+  };
+
+  // ---------- Части обычного бойца ----------
+  const gloves = (K) => { const t = K.A.arms, cr = K.cr; return { pl: charPal(K.pl, cr), gl: t === 7 ? pal('#3a2f4d') : t === 'frost' ? pal('#4a6f9c') : null, cl: t === 7 ? 1 : cr > 0.55 ? (cr - 0.4) * 1.4 : 0 }; };
+  function fistPart(K) { const q = K.fist; if (q) { const h = q.s || 1; c.scale(h, h); fist(q.pl ? q.pl(K) : K.pl, 1, q.glove || null, q.claws || 0); } else { const g = gloves(K); fist(g.pl, 1, g.gl, g.cl); } }
+  // Срез контура на конце конечности, чтобы стопа и кисть переходили в неё без шва
+  const cut = (q, a, d) => bone(q, a, 1, () => c.clearRect(d, -30, 60, 60));
+  function armPart(K, s) {
+    const { sh, el, ha, a1, a2, far, g } = s, pl = K.pl, cr = K.cr, t = K.A.arms; s.path = limbPath(sh, el, ha, a1, a2, ARM_U, ARM_L, g); if (K.arm && K.arm(K, s)) return;
+    form(s.path, pl, 4.4 * g, 1.8, () => { armMuscle(pl, sh, el, ha, a1, a2, g, K.b); char(el, ha, cr); if (K.tex) K.tex(K, s); }); if (cr > 0.1) armVeins(sh, el, ha, a1, a2, g, cr); if (cr > 0.6) bone(el, a2, g, () => horn(-3, 5, 2.6, 8 + cr * 12, 8, 0.5, pal('#3a2530'), 3));
+    if (!far) cut(ha, a2, -4); if (UPARM[t]) bone(sh, a1, g, () => UPARM[t](matPal(t), far)); if (far) { const q = gloves(K); bone([ha[0] - sin(a2) * 3, ha[1] - cos(a2) * 3], a2, 0.92 + g * 0.1, () => hand(q.pl, s.op, q.gl, q.cl)); } if (FORE[t]) bone(el, a2, g, () => FORE[t](matPal(t), far));
+  }
+  function paulPart(K, far) { const t = K.A.body, g = K.ga, cr = K.cr, q = 0.82 + g * 0.2; if (PAUL[t]) fr(0, 0, 0, (far ? -0.92 : 1.06) * q, q, () => PAUL[t](matPal(t), !far)); if (K.A.arms === 'net') galerus(far); if (cr > 0.68 && t !== 7) fr(0, 0, 0, far ? -1 : 1, 1, () => { const h = pal('#3a2530'); horn(-7, -10, -2.2, 12 + cr * 12, 10, 0.6, h, 3); if (!far) horn(3, -13, -1.65, 8 + cr * 9, 8, 0.3, h, 2); }); }
+  // Сеть ретиария свисает из дальней руки, по краю свинцовые грузила
+  function net() {
+    const q = P('M-3,-4 C-12,10 -30,40 -31,68 C-14,84 12,86 31,70 C27,42 12,12 3,-4Z'), r = pal('#cdb98a'), g = new Path2D(), at = (n, u) => { const y = n / 6; return [u * (3 + 29 * Math.pow(y, 0.8)), -4 + y * (85 - u * u * 12)]; };
+    for (let n = 0; n < 6; n++) for (let k = -4; k <= 4; k++) for (const e of [-1, 1]) { const u = (k + (n % 2 ? 0.5 : 0)) / 4, w = u + e / 8; if (Math.abs(u) > 1 || Math.abs(w) > 1.01) continue; g.moveTo(...at(n, u)); g.lineTo(...at(n + 1, w)); }
+    c.save(); c.clip(q); fill(q, '#1c1220', 0.2); line(g, r.ln, 3); line(g, r.m, 1.5); c.restore(); line('M-31,68 C-14,84 12,86 31,70', r.ln, 5); line('M-31,68 C-14,84 12,86 31,70', r.m, 2.8); rivets([[-28, 71], [-18, 78], [-6, 82], [7, 82], [19, 78], [28, 72]], IRON, 3); form(P('M-7,-7 h14 v9 h-14Z'), pal('#7a4526'), 1.6, 1.2);
+  }
+  // Галер ретиария: высокий щиток над плечом
+  function galerus(far) { if (!far) return; fr(0, 0, 0, 1, 1, () => met(P('M-15,12 C-20,-6 -14,-26 -2,-36 C10,-40 24,-34 28,-24 C20,-22 18,-10 17,12 C6,6 -6,6 -15,12Z'), SEA, 24, 4, -14, 1.8, () => { patina(18, -18, -38, 44, 48); line('M4,-28 v26 M-3,-22 L4,-28 L11,-22 M-3,-28 L-3,-20 M11,-28 L11,-20', SEA.s, 2.2); line('M-11,8 C-14,-6 -10,-22 0,-30 C8,-34 18,-30 22,-24', SEA.hi, 1); })); }
+  function legPart(K, s) {
+    const { h, k, ft, a1, a2, far, g } = s, pl = K.pl, cr = K.cr, t = K.A.legs; s.path = limbPath(h, k, ft, a1, a2, LEG_U, LEG_L, g); if (K.leg && K.leg(K, s)) return;
+    form(s.path, pl, 5 * g, 1.8, () => { legMuscle(pl, h, k, ft, a1, a2, g, K.b); char(k, ft, cr); if (K.tex) K.tex(K, s); }); if (cr > 0.25) bone(k, a2, g, () => veins(P('M4,-4 C10,0 14,-3 20,4 C26,6 30,0 38,2 M20,4 C22,9 28,9 32,8'), cr, 0.9)); if (lvl(t) < 2) cut(ft, a2, 2.5);
+    if (THIGH[t]) bone(h, a1, g, () => THIGH[t](matPal(t))); if (SHIN[t]) bone(k, a2, g, () => SHIN[t](matPal(t)));
+  }
+  function footPart(K) { if (K.footK) c.scale(K.footK, 1); const t = K.A.legs; if (lvl(t) < 2) { ink(P(FOOT), K.pl, 1.6); foot(charPal(K.pl, K.cr), t, K.cr); c.clearRect(-20, -20, 40, 15.5); if (t === 1) footTop(K.pl, 1, 0); } else foot(K.pl, t, K.cr); }
+  function torsoPart(K) {
+    const { pl, cr, A } = K, sd = seedOf(K.look); if (K.torso) { K.torso(K); return; }
+    const tp = K.tp(0); if (K.skinT) K.skinT(K); else form(tp, pl, 7, 1.9, () => { muscles(pl, K); if (cr < 0.6) scars(pl, sd); specks(14, sd, -30, -80, 60, 84, pl.d, 0.25, 0.8); if (cr > 0.1) bodyVeins(cr); });
+    if (A.body) CUIR[A.body](matPal(A.body), K); else if (K.look.fem) strophium(K); else form(P(`M${K.N + 6},-73 L${K.N + 14},-77 L20,-12 L15,-4Z`), pal('#6b3f24'), 1.6, 1.3, () => line(`M${K.N + 12},-74 L18,-9`, '#c9a06a', 0.8, 0.7));
+    if (cr > 0.45 && !K.skinT && A.body && A.body !== 7 && A.body !== 'laurel' && A.body !== 'forge') crack('M-20,-54 L-13,-48 L-15,-40 L-8,-34 M22,-52 L17,-46 L20,-38 M-14,-18 L-7,-14 L-9,-6', cr * 1.1); if (cr > 0.35 && !K.skinT && A.body && A.body !== 7 && A.body !== 'laurel' && A.body !== 'forge') veins(P('M-10,-80 C-14,-70 -20,-68 -22,-58 M14,-80 C16,-72 20,-70 22,-62'), cr, 1.2);
+  }
+  function neckPart(K) {
+    const pl = K.pl, w = 6.5 + 7.5 * K.b, h = -(25 + K.hy) + 5, cr = K.cr; line(new Path2D(`M${-w - 1},-1 L${-w + 1},-6 L${-w + 1},${h} M${w - 1},${h} L${w - 1},-5 L${w + 1},-1`), pl.ln, 3.4);
+    const q = sm([[-w - 4, 3], [-w + 1, -6], [-w + 1, h], [w - 1, h], [w - 1, -5], [w + 3, 3], [0, 7]]); form(q, pl, 3, 0, () => { fill(q, pl.s, 0.4); br(pl.ln, 1.1, [[-w + 2, -10, -5, -4, 0, 5], [w - 3, -12, 6, -3, 3, 5]], 0.75); if (cr > 0.1) veins(P('M-6,6 q-4,-7 1,-14 M5,5 q4,-6 0,-13'), cr); }); c.clearRect(-30, h - 6, 60, 5);
+  }
+  function hairPart(f) { const k = f.look, h = helmOf(f); HAIR.back(k, pal(k.hairCol || '#3b2418'), h && !h.hair); if (h && h.back) h.back(h.pl); }
+  // Нагрудная повязка гладиаторш
+  function strophium(K) { const q = pal('#a83a30'), { N, X } = K; form(sm([[N + 3, -64], [-8, -67], [6, -64], [20, -67], [X + 1, -64], [X + 3, -52], [19, -42], [4, -44], [-14, -42], [N - 1, -52]]), q, 4, 1.6, () => { br(q.d, 1.6, [[N, -58, -8, -46, 8, -54], [N + 2, -50, -4, -40, 14, -48], [X, -60, 16, -50, 6, -56]], 0.7); }); line('M-14,-65 L-8,-80 M20,-66 L14,-80', q.ln, 4.6); line('M-14,-65 L-8,-80 M20,-66 L14,-80', q.m, 2.8); }
+  const tailPart = (V, col, len, w) => fr(0, 0, sin(T / 600) * 0.06 + V.D.bx * 0.2, 1 - V.lie * 0.9, 1, () => spr('tail', 0, [-112 * len, -26, 16, 92 * len], V.K0, () => tail(V.K0.pl, V.K0, col, len, w)));
+
+  // Порча обугливает предплечья и голени от пальцев вверх
+  const charPal = (pl, cr) => (cr > 0.55 ? pal(mx(pl.m, '#2a1822', (cr - 0.5) * 1.7)) : pl);
+  function char(a, b, cr) { if (cr <= 0.55) return; const g = c.createLinearGradient(a[0], a[1], b[0], b[1]), k = clamp((cr - 0.5) * 1.7, 0, 0.85); g.addColorStop(0, 'rgba(42,24,34,0)'); g.addColorStop(0.75, `rgba(42,24,34,${k})`); c.fillStyle = g; c.fillRect(-300, -300, 600, 600); }
+  function armMuscle(pl, sh, el, ha, a1, a2, g, b) {
+    const m = 0.45 + 0.55 * b; bone(sh, a1, g, () => { fill('M-6,-9 C4,-13 12,-10 14,-4 C10,-2 0,0 -8,-1Z', pl.l, 0.4 * m); br(pl.ln, 1.2 * m, [[14, -9, 11, -1, 1, 5], [16, -4, 24, 1, 32, -2]], 0.65); fill('M14,2 C22,0 30,2 34,4 L32,10 L12,11Z', pl.s, 0.45); br(pl.l, 2.2 * m, [[17, -7, 23, -9, 29, -6]], 0.55); });
+    bone(el, a2, g, () => { br(pl.ln, 1 * m, [[2, -4, 10, -1, 22, -2], [5, 5, 13, 3, 24, 3]], 0.55); br(pl.l, 2 * m, [[5, -5, 12, -7, 20, -4]], 0.55); br(pl.ln, 0.8, [[-3, 4, 0, 6, 3, 5]], 0.6); });
+  }
+  function legMuscle(pl, h, k, ft, a1, a2, g, b) {
+    const m = 0.45 + 0.55 * b; bone(h, a1, g, () => { fill('M12,2 C24,0 36,2 46,3 L46,12 L8,17Z', pl.s, 0.45); br(pl.ln, 1.1 * m, [[14, -4, 28, 1, 42, -1], [28, -12, 38, -10, 43, -4], [26, 6, 36, 5, 44, 5]], 0.55); br(pl.l, 2.6 * m, [[14, -9, 26, -10, 37, -7]], 0.5); });
+    bone(k, a2, g, () => { br(pl.ln, 1.1, [[-5, -7, 1, -2, 6, -7], [-5, -1, 1, 2, 7, -2]], 0.6); br(pl.l, 1.4, [[-3, -6, 0, -8, 4, -6]], 0.5); br(pl.ln, 1.1 * m, [[8, 3, 18, 1, 27, 6], [10, -4, 24, -3, 42, -2]], 0.5); br(pl.l, 2 * m, [[9, 6, 16, 8, 23, 6]], 0.45); });
+  }
+  function armVeins(sh, el, ha, a1, a2, g, cr) { bone(sh, a1, g, () => veins(P('M2,-6 C8,-2 10,-6 17,-2 C22,1 26,-4 33,-3 M10,-5 C12,2 18,4 22,3'), cr, 0.9)); bone(el, a2, g, () => veins(P('M0,-3 C6,0 9,-4 15,-1 C20,2 24,-2 31,0 M9,-3 C12,4 18,5 22,3'), cr, 0.9)); }
+  const bodyVeins = (cr) => { veins(P('M-10,-80 C-14,-72 -8,-66 -14,-60 C-20,-54 -14,-48 -20,-42 M-14,-60 C-6,-56 -4,-50 2,-52 M14,-80 C18,-72 12,-66 18,-60 C24,-54 20,-48 24,-42 M-16,-22 C-10,-20 -10,-12 -4,-8 M18,-20 C12,-18 14,-10 9,-6'), cr, 1.1); if (cr > 0.7) { crack('M7,-60 L3,-53 L9,-46 L4,-38 M3,-53 L-4,-50 M9,-46 L15,-44', cr * 1.5); glow(6, -50, 26, EMB, (cr - 0.5) * 0.9 * pulse()); } };
+  function tail(pl, K, col, len = 1, w = 11) { const s = sin(T / 600) * 9 + S.dyn.bx * 22, tip = K.look.form !== 'serpent', fold = 1 - (K.lie || 0) * 0.9, A = [], B = [], n = 9; for (let i = 0; i <= n; i++) { const k = i / n, x = (-8 - 74 * k * len + s * k * k) * fold, y = 2 + 66 * k * len * (1.35 - k * 0.72) - 34 * k * k * k * len, r = w * (1 - k * 0.8); A.push([x - r * 0.35, y - r * 0.8]); B.unshift([x + r * 0.35, y + r * 0.8]); if (i === n && tip) horn(x + 3, y, PI + 0.9, 22 * len, 14, -0.5, pal('#2a1a24'), 0); } form(sm(A.concat(B)), col || pl, 5, 1.7, () => { const l = []; for (let i = 1; i < n; i++) l.push([A[i][0], A[i][1], (A[i][0] + B[n - i][0]) / 2 - 3, (A[i][1] + B[n - i][1]) / 2, B[n - i][0], B[n - i][1]]); br((col || pl).d, 1, l, 0.7); }); }
+  // Искры Бездны вокруг тела
+  function embers(a, col = EMB) { for (let i = 0; i < 9; i++) { const k = (T / 1700 + i * 0.137) % 1, x = -46 + ((i * 47) % 92) + sin(T / 300 + i) * 5, y = 60 - k * 220; glow(x, y, 6 * (1 - k) + 2, col, a * (1 - k) * 0.8); dot(x, y, 1.3 * (1 - k) + 0.3, FLASH, 1 - k); } }
+
+  G.drawHead = (ctx, f, time, mood) => { const pc0 = c, l0 = lx, l1 = ly, s0 = S; c = ctx; T = time || 0; lx = 0.8; ly = -0.6; S = s0 || { dyn: REST }; ctx.save(); ctx.lineJoin = ctx.lineCap = 'round'; const k = KITS[f.look.form]; headHuman(f, mood, false, k && k.skin ? pal(k.skin) : null); ctx.restore(); c = pc0; lx = l0; ly = l1; S = s0; };
+
+  // ---------- Чемпионы ----------
+  // Рука и нога с собственной кожей, без обычной брони
+  function bareArm(K, s, o = {}) {
+    const pl = o.pl || K.pl, g = s.g; form(s.path, pl, 4.4 * g, 1.9, () => { if (!o.plain) armMuscle(pl, s.sh, s.el, s.ha, s.a1, s.a2, g, K.b); if (o.tex) o.tex(); });
+    if (!s.far) cut(s.ha, s.a2, -4); if (o.over) o.over(); if (s.far && !o.noHand) freeHand(pl, s, (K.fist && K.fist.s) || 1, o.glove, o.claws);
+  }
+  const freeHand = (pl, s, k, glove, claws) => bone([s.ha[0] - sin(s.a2) * 3, s.ha[1] - cos(s.a2) * 3], s.a2, 1, () => { c.scale(k, k); hand(pl, s.op, glove, claws || 0); });
+  const bareLeg = (K, s, o = {}) => { const pl = o.pl || K.pl; form(s.path, pl, 5 * s.g, 1.9, () => { if (!o.plain) legMuscle(pl, s.h, s.k, s.ft, s.a1, s.a2, s.g, K.b); if (o.tex) o.tex(); }); if (!K.footOver) cut(s.ft, s.a2, 2.5); };
+  const bareFoot = (pl, k = 1) => { c.scale(k, 1); ink(P(FOOT), pl, 1.6); foot(pl, 0, 1); c.clearRect(-20, -20, 40, 15.5); };
+  const chain = (pts, r = 2.6) => { for (const [x, y] of pts) { c.lineWidth = r * 1.3; c.strokeStyle = IRON.ln; c.beginPath(); c.ellipse(x, y, r * 1.25, r, 0.6, 0, TAU); c.stroke(); c.lineWidth = r * 0.6; c.strokeStyle = IRON.l; c.stroke(); } };
+  const boot = (h, col, trim) => { const q = pal(col); form(P(`M-8,${-h} C-6,-6 -12,1 -12,5 L-12,10 L24,10 C28,6 22,0 14,-2 C9,-4 8,-8 9,${-h}Z`), q, 3.6, 1.7, () => { br(q.d, 1.3, [[-7, -6, 0, -2, 7, -7], [-6, -1, 2, 3, 9, -2], [12, 0, 10, 4, 13, 9]], 0.8); fill('M-14,7.4 h44 v5 h-44Z', q.d); }); if (trim) form(new Path2D(`M-11,${-h - 3} L12,${-h - 4} L11,${-h + 4} L-10,${-h + 5}Z`), pal(trim), 2, 1.3); };
+
+  const mxPal = (pl, h, t) => pal(mx(pl.m, h, t));
+  // Чемпион собирается из тех же вещей, что и трофеи (look.worn в champs.js), а здесь только телосложение и то,
+  // чего нет у обычного бойца. Чем дальше город, тем меньше в чемпионе человеческого, но он всегда гладиатор.
+
+  // Громила Хряк: мурмиллон-тяжеловес, просто очень большой человек
+  KITS.brute = {
+    b: 1, hs: 0.76, hy: -7, ua: 35, noNeck: true, shadow: 16, capeLen: 78, fist: { s: 1.25 }, footK: 1.22, mg: 12, tbox: [-60, -97, 66, 34], wbox: [-50, -12, 56, 58], fbox: [-20, -24, 34, 16], pbox: [-46, -52, 46, 34],
+    setup(K) { K.N = -39 + 8 * K.tw; K.X = 34 - 4 * K.tw; K.ga = 1.5; K.gl = 1.36; },
+    torso(K) {
+      const pl = K.pl, y = -K.bx, N = K.N, X = K.X, g = K.bx * 0.7;
+      const tp = sm([[-10, -86 + y], [N + 8, -84 + y], [N - 3, -72 + y], [N - 3, -54 + y], [N + 1, -34], [-39 - g, -14], [-32, 6], [-14, 16], [12, 21 + g], [36, 15], [47 + g * 1.6, -4], [46 + g * 1.6, -22], [X + 7, -42 + y], [X + 5, -60 + y], [X, -76 + y], [14, -87 + y]]);
+      form(tp, pl, 9, 2.1, () => {
+        fill('M-44,-26 C-20,-14 -8,10 12,24 L-50,24Z', pl.s, 0.5); fill('M8,-36 C30,-40 44,-26 42,-8 C36,2 20,2 10,-8 C2,-18 0,-32 8,-36Z', pl.l, 0.5); br(pl.ln, 1.7, [[N + 2, -48, -14, -30, 6, -40], [8, -40, 24, -32, X + 5, -48], [6, -72, 8, -54, 7, -41]], 0.8);
+        br(pl.s, 3, [[N + 4, -44, -14, -25, 8, -35], [10, -35, 26, -28, X + 6, -43]], 0.7); br(pl.d, 1.2, [[-36, -8, -8, 6, 24, 4], [-30, 2, 0, 14, 30, 11]], 0.55); fill('M17,-12 C20,-15 25,-14 25,-10 C24,-6 18,-7 17,-12Z', pl.ln, 0.85); br(pl.l, 1.1, [[16, -7, 21, -3, 27, -8]], 0.8);
+        br(pl.d, 1.2, [[-30, -66, -20, -56, -22, -44], [28, -60, 32, -54, 30, -46], [-20, -18, -8, -12, 0, -14]], 0.65); br(pl.hi, 0.7, [[-29, -66, -19, -56, -21, -44], [-20, -17, -8, -11, 0, -13]], 0.8); specks(40, 3, -20, -72, 44, 26, '#7a3a1a', 0.5, 0.9);
+      });
+      const l = pal('#4d2a18'); form(P(`M${N + 2},-78 L${N + 12},-83 L44,-14 L42,-2Z`), l, 2, 1.5); form(P(`M${X - 2},-79 L${X - 12},-83 L-38,-20 L-36,-8Z`), l, 2, 1.5); rivets([[-22, -66], [-10, -52], [16, -31], [30, -16], [22, -66], [-8, -42], [-22, -28]], IRON, 1.9); met(P('M-8,-58 L8,-62 L17,-50 L10,-37 L-5,-36 L-13,-47Z'), IRON, 16, 2, -49, 1.7, () => { line('M-5,-54 L10,-41 M9,-56 L-6,-41', IRON.d, 2.4); specks(10, 3, -12, -62, 28, 26, IRON.t, 0.6, 1.8); });
+    },
+    waist(K) {
+      const w = S.dyn.bx * 8, l = []; for (let i = 0; i < 9; i++) l.push([-28 + i * 7.4, 8, 1.62 - i * 0.02, 30 + (i % 3) * 5, 13, 0.1]); locks(l, pal('#5c4030'), 0.4, 1.5);
+      form(P('M-35,2 C-12,20 22,24 45,6 L45,17 C22,32 -10,30 -35,14Z'), pal('#3c2216'), 3, 1.7); rivets([[-28, 11], [-18, 17], [36, 18]], IRON, 2);
+      fr(12, 24, 0.05, 1.05, 1.05, () => { horn(-9, 6, -2.6, 17, 6, 1.4, pal('#efe2c0'), 0); horn(9, 6, -0.54, 17, 6, -1.4, pal('#efe2c0'), 0); met(P('M-12,-9 L-8,-14 L-4,-10 L4,-10 L8,-14 L12,-9 L10,2 L6,10 L-6,10 L-10,2Z'), IRON, 14, 0, 0, 1.7, () => { fill('M-7,-4 l5,2 l-1,3 l-4,-1Z M7,-4 l-5,2 l1,3 l4,-1Z', '#1a0f16'); dot(-2.4, 6, 1.3, '#1a0f16'); dot(2.4, 6, 1.3, '#1a0f16'); }); });
+    },
+  };
+
+  // Капитан Ржавый Крюк: скиссор, у которого наруч с крюком вместо кисти
+  KITS.corsair = {
+    b: 0.58, noShield: true, hy: 1, mg: 22,
+    arm(K, s) {
+      if (!s.far) return false; bareArm(K, s, { noHand: true, tex: () => armVeins(s.sh, s.el, s.ha, s.a1, s.a2, s.g, 0.5) }); // труба скиссора от локтя
+      bone(s.el, s.a2, s.g, () => { met(P('M-3,-12.6 C10,-14 24,-11.4 34,-9.6 L34,9.6 C24,11.4 10,13.6 -3,13Z'), SEA, 14, 16, 0, 1.8, () => { patina(16, -4, -12, 40, 26); }); for (const x of [1, 13, 26]) met(new Path2D(`M${x},-13 h4 v26 h-4Z`), IRON, 12, x, 0, 1); });
+      bone(s.ha, s.a2, 1, () => { form(P('M-12,-8 L2,-9.6 L4,0 L2,9.6 L-12,8Z'), pal('#5a3220'), 3, 1.6); met(P('M2,-9 h5 v18 h-5Z'), IRON, 9, 4, 0, 1.4); const hk = P('M7,-3.4 L15,-3.6 C31,-5 38,8 32,19 C28,27 17,27 12,20 C20,22 26,18 27,11 C27,4 22,2 15,3 L7,3.4Z'); met(hk, metPal('#a0705a', '#e3c3ad', '#5a3028'), 18, 20, 8, 1.8, () => specks(26, 2, 6, -6, 32, 34, '#b5532a', 0.6, 2)); });
+      return true;
+    },
+  };
+
+  // Ледяной кристалл: x, y, угол, длина, ширина
+  const ICE = { hi: '#ffffff', l: '#dff6ff', m: '#8fd3f2', s: '#4a86c4', d: '#33539a', ln: '#1c2c5c', rx: '#b9a8ff', t: '#ffffff' };
+  const shard = (x, y, a, L, w) => fr(x, y, a, 1, 1, () => { met(new Path2D(`M-3,${-w * 0.42} L${L * 0.62},${-w * 0.5} L${L},0 L${L * 0.7},${w * 0.5} L-3,${w * 0.42}Z`), ICE, w * 0.9, L * 0.4, 0, 1.5, () => fill(new Path2D(`M-3,${w * 0.06} L${L * 0.66},${-w * 0.04} L${L},0 L${L * 0.7},${w * 0.5} L-3,${w * 0.42}Z`), ICE.s, 0.5)); line(new Path2D(`M0,${w * 0.04} L${L * 0.66},${-w * 0.04} L${L * 0.95},0`), '#fff', 0.8, 0.9); });
+  // Ингрид Белая Буря: гопломах, наполовину изо льда
+  KITS.frost = {
+    b: 0.34, hs: 0.63, hy: 1, skin: '#b9d3ea', rimW: '#f2f8ff', rimC: '#7fc8ff', capeLen: 122, cape: '#31598f', mg: 14, wbox: [-34, -18, 38, 62], pbox: [-54, -62, 54, 38],
+    live() { glow(3, -52, 18, '#7fdcff', 0.4 * pulse()); },
+    setup(K) { K.N = -23 + 7 * K.tw; K.X = 20 - 4 * K.tw; K.ga = 0.92; K.gl = 0.98; },
+    collar(K, nk) { const l = []; for (let i = 0; i < 9; i++) { const a = PI * 0.96 - (i / 8) * PI * 0.92; l.push([nk[0] + cos(a) * 20 - 1, nk[1] + 5 + sin(a) * 9, a * 0.85 + 0.22, 15, 12, 0.2]); } locks(l, pal('#e9eef6'), 0.2, 1.4); },
+    waist(K) {
+      const w = S.dyn.bx * 12, s = sin(T / 430) * 2, q = pal('#31598f'), x = w + s; form(new Path2D(`M-20,-3 L21,-4 L${27 + x * 0.4},26 L${18 + x},44 L${10 + x},34 L${2 + x},52 L${-8 + x},36 L${-18 + x},44 L-25,22Z`), q, 5, 1.7, () => { br(q.d, 2.2, [[-10, 0, -12, 20, -14 + x, 40], [4, 0, 5, 20, 2 + x, 46], [14, 0, 18, 18, 17 + x, 40]], 0.7); line(new Path2D(`M${-24},19 L${-18 + x},40 L${-8 + x},32 L${2 + x},47 L${10 + x},30 L${18 + x},40 L${26 + x * 0.4},23`), '#dff6ff', 1.8); });
+      const l = []; for (let i = 0; i < 8; i++) l.push([-19 + i * 5.6, 0, 1.6, 13, 10, 0.1]); locks(l, pal('#e9eef6'), 0.2, 1.2); met(P('M-21,-8 C-8,-3 10,-3 22,-9 L22,-2 C10,4 -8,4 -21,-1Z'), metPal('#6f9cc4', '#d7efff', '#32548a'), 12, 0, -3, 1.5); form(P('M2,-9 L8,-3 L2,4 L-4,-3Z'), ICE, 2, 1.3);
+    },
+    tex(K, s) { if (s.k) return; bone(s.sh, s.a1, s.g, () => line('M6,-6 l6,3 l5,-4 l6,4 M12,-3 l1,6 M17,-7 l2,-4 M24,3 l6,-3 l4,4', '#f2fbff', 1, 0.8)); },
+    front() { for (let i = 0; i < 8; i++) { const k = (T / 2600 + i * 0.13) % 1; dot(-54 + ((i * 53) % 108) + sin(T / 500 + i * 2) * 9, -150 + k * 240, 1.5, '#fff', 0.8 * sin(k * PI)); } },
+  };
+
+  // Чешуя узором внутри области
+  const scales = (x0, y0, x1, y1, s, col, a = 0.6) => { const q = new Path2D(); let r = 0; for (let y = y0; y < y1; y += s * 0.8, r++) for (let x = x0 + (r % 2) * s * 0.5; x < x1; x += s) { q.moveTo(x, y); q.quadraticCurveTo(x + s * 0.5, y + s * 0.95, x + s, y); } line(q, col, 1, a); };
+  // Верховный жрец Шшаар: фракиец с чешуёй вместо кожи под маской кобры
+  KITS.serpent = {
+    b: 0.42, hs: 0.68, hy: 2, cape: null, rimC: '#7fd0a8', fist: { claws: 0.7 }, mg: 10, wbox: [-44, -18, 46, 78],
+    skin: '#7f9c5a', live() { glow(5, -43, 14, '#8fe04a', 0.4 * pulse()); }, setup(K) { K.ga = 0.98; K.gl = 1; },
+    tex(K, s) { const d = K.pl.d; if (s.k) bone(s.h, s.a1, s.g, () => scales(-4, -18, 54, 18, 7, d, 0.7)); else { bone(s.sh, s.a1, s.g, () => scales(-10, -14, 40, 14, 6, d, 0.7)); bone(s.el, s.a2, s.g, () => scales(-4, -12, 38, 12, 5.4, d, 0.7)); } },
+    waist(K) {
+      const w = S.dyn.bx * 14 + sin(T / 470) * 2, q = pal('#1f4a3c'), g = pal('#d9b04a'); form(new Path2D(`M-21,-4 L22,-5 C28,20 ${30 + w},44 ${34 + w},62 L${20 + w},58 L18,30 L6,22 L-4,30 L${-10 + w},66 L${-34 + w},64 C-30,40 -26,18 -21,-4Z`), q, 6, 1.8, () => { br(q.d, 2.6, [[-14, 2, -20, 30, -24 + w, 62], [14, 2, 22, 30, 26 + w, 60]], 0.8); br(q.l, 1.6, [[-10, 2, -14, 30, -16 + w, 62]], 0.6); line(new Path2D(`M${-34 + w},58 L${-10 + w},60 M${20 + w},52 L${33 + w},56`), g.m, 3); });
+      form(new Path2D(`M-3,-2 L14,-3 L${15 + w},48 L${6 + w},56 L${-3 + w},48Z`), pal('#e4d7a8'), 3, 1.6, () => line(new Path2D(`M${6 + w * 0.3},6 q-6,5 0,10 q6,5 0,10 q-6,5 ${w * 0.5},10`), '#1f7a6a', 2.4)); met(P('M-23,-9 C-8,-3 10,-3 24,-10 L24,0 C10,7 -8,7 -23,1Z'), GOLD, 14, 0, -3, 1.6); form(P('M5,-9 C11,-9 13,-2 5,5 C-3,-2 -1,-9 5,-9Z'), pal('#a3162a'), 2, 1.3);
+    },
+  };
+
+  // Барг Магмовый Молот: провокатор, тело которого уже стало остывшей лавой
+  const ROCK = pal('#5a4650');
+  function rock(p, k = 6, sd = 1) { form(p, ROCK, k, 2, () => { wear(16, sd, -50, -90, 110, 130, ROCK.d, 0.8); wear(12, sd + 9, -50, -90, 110, 130, ROCK.l, 0.6); }); }
+  const flame = (list, s = 1) => { for (const [col, k] of [['#b3122e', 1], ['#ff5a1f', 0.74], ['#ffc04a', 0.42]]) { const q = new Path2D(), L = S ? S.dyn : REST; list.forEach(([x, y, a, l, w], i) => { const h = l * k * (0.86 + 0.2 * sin(T / 95 + i * 1.9)), ex = x + cos(a) * h + L.hx * 14 * s + sin(T / 140 + i) * 3, ey = y + sin(a) * h, nx = -sin(a) * w * k * 0.5, ny = cos(a) * w * k * 0.5, mx1 = x + cos(a) * h * 0.45, my = y + sin(a) * h * 0.45, cv = sin(T / 120 + i * 2) * 4; q.moveTo(x + nx, y + ny); q.quadraticCurveTo(mx1 + nx * 1.5 + cv, my + ny * 1.5, ex, ey); q.quadraticCurveTo(mx1 - nx * 1.5 + cv, my - ny * 1.5, x - nx, y - ny); }); if (k === 1) line(q, '#4a0a1c', 2.6); fill(q, col); } };
+  KITS.magma = {
+    b: 1, hs: 0.74, hy: -4, noNeck: true, noShield: true, cape: null, shadow: 18, fist: { s: 1.35, pl: () => ROCK }, footK: 1.25, mg: 24, wbox: [-46, -18, 50, 56], tbox: [-66, -99, 66, 32], pbox: [-52, -62, 52, 34], fbox: [-24, -15, 36, 15],
+    skin: '#5a4650', rimW: '#ffb46a', rimC: '#ff6a3a', live() { glow(6, -46, 40, EMB, 0.45 * pulse()); },
+    setup(K) { K.N = -42 + 8 * K.tw; K.X = 37 - 4 * K.tw; K.ga = 1.5; K.gl = 1.38; },
+    skinT(K) { const { N, X } = K; rock(poly([[-14, -88], [N + 6, -88], [N - 5, -70], [N - 3, -48], [N + 8, -30], [-28, -8], [-30, 8], [-10, 17], [14, 18], [30, 8], [29, -10], [X - 2, -30], [X + 7, -50], [X + 6, -72], [X - 4, -88], [16, -90]]), 9, 3); crack('M-26,-50 L-34,-46 L-42,-52 M-28,-30 L-20,-14 L-26,-6 M-20,-14 L-8,-10 L2,-16 L12,-8 L20,-14 L26,-8 M2,-16 L4,4 M34,-50 L41,-46 M-30,-74 L-38,-70', 1.9); },
+    waist(K) { c.save(); c.scale(1.24, 1.08); waist('forge', K); c.restore(); chain([[-34, 6], [-31, 13], [-26, 18], [-20, 21]], 3); },
+    arm(K, s) {
+      const g = s.g, A2 = s.a2; bone(s.sh, s.a1, g, () => rock(P('M-10,-9 L4,-14 L18,-12 L30,-9 L38,-6 L37,8 L22,11 L6,12 L-10,8Z'), 5, 4)); bone(s.el, A2, g, () => { rock(P('M-7,-8 L4,-12 L18,-13 L30,-9 L33,0 L31,9 L16,12 L2,11 L-8,6Z'), 5, 6); crack('M-4,0 L5,-4 L10,3 L18,-3 L24,2 L32,-2 M10,3 L8,9 M18,-3 L20,-9', 1.3); }); bone(s.sh, s.a1, g, () => crack('M10,-4 L17,1 L24,-5 L32,1 M17,1 L15,9', 1.3));
+      if (s.far) freeHand(ROCK, s, 1.35, null, 0.6); bone(s.el, A2, g, () => { c.translate(6, 0); FORE.forge(SOOT); }); if (!s.far) { const d = [sin(A2), cos(A2)]; chain([0, 1, 2, 3].map((i) => [s.ha[0] - d[0] * 9 - 3, s.ha[1] - d[1] * 9 + 12 + i * 6]), 2.8); } return true;
+    },
+    leg(K, s) {
+      const g = s.g; bone(s.h, s.a1, g, () => { rock(P('M-6,-13 L10,-17 L26,-15 L42,-11 L50,-8 L48,8 L30,12 L10,16 L-6,14Z'), 6, 5); crack('M8,-2 L18,-7 L24,1 L34,-4 L44,1 M24,1 L20,9', 1.4); }); bone(s.k, s.a2, g, () => { rock(P('M-8,-8 L2,-13 L16,-10 L30,-8 L48,-8 L49,8 L32,9 L16,13 L2,11 L-8,6Z'), 6, 7); crack('M-2,-2 L8,-5 L15,2 L25,-2 L36,3 L46,-1', 1.4); });
+      bone(s.h, s.a1, g, () => THIGH.forge()); bone(s.k, s.a2, g, () => SHIN.forge(SOOT)); return true;
+    },
+    hair() { flame([[-28, -14, -2.7, 40, 22], [-22, -30, -2.35, 52, 24], [-10, -42, -1.95, 56, 24], [4, -46, -1.6, 48, 22]]); }, hairBox: [-104, -124, 62, 72],
+    front() { embers(1.1); },
+  };
+
+  // Император Аврелий: демон в золотой кирасе и лавровом венце
+  const BLOOD = '#8c1f33';
+  function wing(V, far) {
+    const { D } = V, fl = sin(T / 640) * 0.05 - D.bx * 0.22 + D.by * 0.2, q = V.T(far ? 12 : -14, -70);
+    fr(q[0], q[1], (far ? 0.12 : -0.05) + fl * (far ? -1 : 1) + V.ln * 0.6, far ? -0.82 : 1 - V.lie * 0.78, far ? 0.92 : 1, () => spr('wing', 0, [-142, -124, 14, 98], V.K0, () => {
+      const tips = [[-128, -34], [-122, 26], [-92, 68], [-54, 88]], el = [-62, -86], m = pal('#5a1228'), b = pal('#33202a'); const p = new Path2D(`M0,0 C-14,-40 -38,-72 ${el[0]},${el[1]} C-92,-92 -116,-70 ${tips[0][0]},${tips[0][1]} C-112,-20 -110,4 ${tips[1][0]},${tips[1][1]} C-104,24 -92,40 ${tips[2][0]},${tips[2][1]} C-78,52 -62,62 ${tips[3][0]},${tips[3][1]} C-44,60 -22,40 0,34Z`);
+      form(p, m, 9, 2.2, () => { for (const [x, y] of tips) br(m.d, 6, [[el[0], el[1], (el[0] + x) / 2 + 12, (el[1] + y) / 2, x + 14, y - 2]], 0.55); glow(-26, -20, 74, EMB, 0.4); const v = P('M-10,-6 C-34,-26 -46,-10 -70,-30 M-34,-20 C-44,6 -64,8 -72,30 M-70,-30 C-88,-34 -96,-20 -108,-24 M-12,10 C-28,24 -34,40 -46,52'); line(v, EMB, 1.2, 0.6 * pulse()); });
+      for (const [x, y] of tips) { const s = P(`M${el[0]},${el[1]} Q${(el[0] + x) / 2 - 12},${(el[1] + y) / 2} ${x},${y}`); line(s, b.ln, 6); line(s, b.m, 3.4); line(s, b.l, 1, 0.6); } const a = P(`M0,0 C-14,-40 -38,-72 ${el[0]},${el[1]}`); line(a, b.ln, 13); line(a, b.m, 9.4); line(a, b.l, 2, 0.5); horn(el[0], el[1], -2.0, 26, 11, 0.7, GOLD, 0); met(P('M-24,-46 l12,-7 l5,8 l-12,8Z'), GOLD, 9, -16, -46, 1.4);
+    }, far));
+  }
+  KITS.emperor = {
+    b: 0.78, hs: 0.72, hy: 3, noShield: true, skin: BLOOD, cape: '#4a1470', capeLen: 128, shadow: 20, fist: { s: 1.1, claws: 1 }, mg: 18, wbox: [-38, -16, 40, 72], pbox: [-54, -62, 54, 38], rimC: '#c06aff', rimW: '#ffd08a',
+    live() { glow(5, -48, 44, EMB, 0.5 * pulse()); }, setup(K) { K.ga = 1.18; K.gl = 1.16; }, back(V) { wing(V, true); wing(V, false); },
+    tex(K, s) { if (s.k) bone(s.h, s.a1, s.g, () => crack('M10,-2 L20,-6 L27,1 L38,-3', 1.2)); else bone(s.sh, s.a1, s.g, () => crack('M6,-2 L13,2 L20,-4 L28,1', 1.1)); },
+    farFx(V, q, a, op) { if (op < 0.05) return; const x = q[0] + sin(a) * 16, y = q[1] + cos(a) * 16; glow(x, y - 6, 30, EMB, 0.9 * pulse()); flame([[x - 5, y, -1.9, 20, 11], [x, y + 2, -1.55, 30, 14], [x + 6, y, -1.2, 20, 10]], 0.4); }, 
+    waist(K) {
+      const w = S.dyn.bx * 13 + sin(T / 460) * 2, q = pal('#5a1a86'); for (const [x, y, a] of [[-18, 0, 0.12], [-7, 2, 0.05], [15, 2, -0.05], [23, 0, -0.14]]) fr(x, y, a + S.dyn.bx * 0.1, 1, 1, () => met(P('M-7,-4 L7,-4 L8,20 L0,31 L-8,20Z'), GOLD, 14, 0, 10, 1.5, () => { line('M0,2 v20 M-4,8 l4,4 l4,-4', GOLD.s, 1.4); }));
+      form(new Path2D(`M-5,-2 L15,-3 L${19 + w},50 L${12 + w},44 L${6 + w},60 L${0 + w},46 L${-8 + w},52Z`), q, 5, 1.7, () => { br(q.d, 2, [[0, 0, 0, 26, -2 + w, 48], [10, 0, 12, 26, 12 + w, 46]], 0.7); line(new Path2D(`M5,14 l5,7 l-5,7 l-5,-7Z`), GOLD.l, 1.8); }); met(P('M-25,-9 C-8,-3 12,-3 26,-10 L26,1 C12,8 -8,8 -25,2Z'), GOLD, 15, 0, -3, 1.7); form(P('M5,-11 L13,-3 L5,6 L-3,-3Z'), pal('#c01f3a'), 2.6, 1.6, () => dot(7, -5, 1.6, '#ffc0c0'));
+    },
+    front() { embers(1); },
+  };
+
+  // Иконки лавки: манекен с одной вещью, кадрированный по слоту
+  G.iconArmor = (cv, slot, t) => {
+    const x = cv.getContext('2d'), z = { head: [1.22, -4, 214], body: [1.05, 2, 146], arms: [1.7, 4, 122], legs: [1.02, -2, 56], shield: [1.05, 0, 0] }[slot], k = cv.width / 120;
+    const f = { look: { skin: '#8d7a6c', hair: 0, beard: 0, hairCol: '#5c4b40' }, stats: { str: 8 }, armor: Object.assign({ head: 0, body: 0, arms: 0, legs: 0, shield: 0 }, { [slot]: t }) };
+    x.clearRect(0, 0, cv.width, cv.height); x.save(); x.translate(cv.width / 2, cv.height / 2); x.scale(k, k);
+    if (slot === 'shield') { x.scale(z[0], z[0]); G.drawShield(x, t, 0); } else { x.translate(z[1] * z[0], z[2] * z[0]); x.scale(z[0], z[0]); G.drawFighter(x, f, ICON[slot] || G.POSES.idle, { noShadow: true, noWeapon: true }); }
+    x.restore();
+  };
+  const ICON = { arms: Object.assign({}, G.POSES.idle, { na: 0.15, ne: 1.35, fa: -0.5, fe: 0.2, ln: 0 }), body: Object.assign({}, G.POSES.idle, { na: -0.5, ne: 0.35, fa: 0.55, fe: 0.3, ln: 0.02 }), legs: Object.assign({}, G.POSES.idle, { nl: -0.3, nk: 0.15, fl: 0.4, fk: 0.2 }) };
+})(globalThis.G);

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Галерея мест</title>
+<style>body{margin:0;background:#140b0a;color:#eee;font:14px sans-serif}canvas{display:block}#g{display:grid;grid-template-columns:1fr 1fr;gap:6px}#g canvas{width:100%}</style></head><body>
+<!-- ?s=a0..a5 | t0..t5 одна сцена; &h=рёв &t=мс &f=1 бойцы &ui=1 рамки кнопок и панелей &d=плотность; ?s=all все сцены; ?s=perf замер; ?s=folk публика -->
+<script src="../js/data.js"></script><script src="../js/champs.js"></script><script src="../js/logic.js"></script><script src="../js/draw/core.js"></script><script src="../js/draw/poses.js"></script><script src="../js/draw/weapons.js"></script><script src="../js/draw/fighter.js"></script><script src="../js/draw/fx.js"></script><script src="../js/draw/arena.js"></script><script src="../js/draw/town.js"></script>
+<script>
+const q = new URLSearchParams(location.search), s = q.get('s') || 'all', D = +(q.get('d') || 1), H = +(q.get('h') || 40), T0 = +(q.get('t') || 4321);
+const mk = (d, p = document.body) => { const k = document.createElement('canvas'); k.width = 1280 * d; k.height = 720 * d; p.append(k); const c = k.getContext('2d'); c.scale(d, d); return c; };
+const men = [{ look: { skin: '#e2a878', hair: 2, hairCol: '#8e2f1f', beard: 1 }, weapon: { type: 'sword', tier: 5 }, armor: { head: 0, body: 5, arms: 5, legs: 5, shield: 3 }, stats: { str: 8 } }, { look: { skin: '#c58a5c', hair: 1, hairCol: '#1c1720', beard: 0, scale: 1.1 }, weapon: { type: 'axe', tier: 7 }, armor: { head: 7, body: 7, arms: 7, legs: 7, shield: 0 }, stats: { str: 14 } }];
+const pos = (q.get('p') || '3,6').split(',');
+function one(c, id, t, h) {
+  const ci = +id[1]; if (id[0] === 't') G.drawTown(c, ci, t); else { G.drawArena(c, ci, t, h); if (q.get('f')) men.forEach((f, i) => G.drawFighter(c, f, G.POSES.idle, { x: G.cellX(+pos[i]), y: G.GROUND + (i ? 0 : 10), dir: i ? -1 : 1, scale: 1.02, time: t })); }
+  if (q.get('ui')) { c.fillStyle = 'rgba(30,12,10,.85)'; if (id[0] === 'a') { c.fillRect(12, 10, 480, 96); c.fillRect(788, 10, 480, 96); c.fillRect(0, 572, 1280, 148); } else { c.fillRect(0, 0, 1280, 58); c.strokeStyle = '#0ff'; for (const b of [[20, 270, 190, 290], [224, 290, 184, 270], [440, 200, 400, 300], [872, 290, 184, 270], [1070, 270, 190, 290]]) c.strokeRect(...b); } }
+}
+if (s === 'folk') { const c = mk(1); c.fillStyle = '#7a6a70'; c.fillRect(0, 0, 1280, 720); for (let ci = 0; ci < 6; ci++) for (let i = 0; i < 14; i++) c.drawImage(G.D.P.one(ci, i, i % 3), i * 90, ci * 118 - 6, 76, 139); }
+else if (s === 'perf') { // пачка кадров и одно чтение пикселя: частые чтения переводят холст на процессор и портят замер
+  const out = document.createElement('pre'); document.body.append(out); const rows = [], wait = () => new Promise((r) => setTimeout(r, 40)), N = 30;
+  window.bench = async (fn, d = 2) => { const k = document.createElement('canvas'); k.width = 1280 * d; k.height = 720 * d; const c = k.getContext('2d'); c.scale(d, d); let a = performance.now(); fn(c, 0); c.getImageData(0, 0, 1, 1); const first = performance.now() - a; for (let n = 0; n < 5; n++) fn(c, n); c.getImageData(0, 0, 1, 1); await wait(); a = performance.now(); for (let n = 0; n < N; n++) fn(c, n); const js = (performance.now() - a) / N; c.getImageData(0, 0, 1, 1); return { first: Math.round(first), js: +js.toFixed(2), frame: +((performance.now() - a) / N).toFixed(2) }; };
+  (async () => { rows.push('пустой кадр ' + JSON.stringify(await bench((c) => c.fillRect(0, 0, 9, 9)))); for (const k of ['a', 't']) for (let i = 0; i < 6; i++) { rows.push(k + i + ' ' + JSON.stringify(await bench((c, n) => one(c, k + i, 1000 + n * 16, 80)))); out.textContent = rows.join('\n'); await wait(); } document.title = 'готово'; })();
+}
+else if (s === 'all') { const g = document.createElement('div'); g.id = 'g'; document.body.append(g); for (let i = 0; i < 6; i++) for (const k of ['a', 't']) one(mk(1, g), k + i, T0, H); }
+else { const c = mk(D); if (D !== 1) c.canvas.style.width = '1280px'; if (q.get('live')) (function f(t) { one(c, s, t, H); requestAnimationFrame(f); })(0); else one(c, s, T0, H); }
+</script></body></html>
