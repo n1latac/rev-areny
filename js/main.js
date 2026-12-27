@@ -127,25 +127,38 @@
   on.cont = () => { hero = load(); if (!hero) return title(); hero.pend ? afterWin() : town(); };
   let draft;
   on.create = () => {
-    draft = { name: G.pick(G.NAMES), look: { skin: G.SKIN[1], hair: 1, hairCol: G.HAIR[0], beard: 0, scale: 1 }, stats: { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 }, points: 10 };
+    draft = { name: G.pick(G.NAMES), look: { skin: G.SKIN[1], hair: 1, hairCol: G.HAIR[0], beard: 0, scale: 1 }, stats: { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 }, points: 10, wt: 'sword' };
     create();
   };
-  const statRows = (st, base, pts) => Object.keys(G.STATS).map((k) => `<div class="statrow"><b>${G.STATS[k][0]}</b><button class="pm" data-a="st:${k}:-1" ${st[k] <= base[k] ? 'disabled' : ''} aria-label="Меньше">−</button><span class="v">${st[k]}</span><button class="pm" data-a="st:${k}:1" ${pts ? '' : 'disabled'} aria-label="Больше">+</button><span class="muted">${G.STATS[k][1]}</span></div>`).join('');
+  // Характеристики и оружие: у каждого класса своя (G.CLASS_STATS), пороги в G.NEED
+  const STAT_TXT = { str: 'Урон булав и топоров', agi: 'Урон мечей, уклонение, дальность шага', atk: 'Урон копий, точность и шанс крита', vit: 'Здоровье, выносливость, урон топоров' };
+  const SKILL = { sword: 'Ловкость', axe: 'Сила + живучесть', mace: 'Сила', spear: 'Мастерство' }, ALL = Object.keys(G.WEAPONS);
+  const need = (type, t) => G.NEED[t] * G.CLASS_STATS[type].length, lack = (st, type, t) => need(type, t) - G.CLASS_STATS[type].reduce((a, k) => a + st[k], 0); // у топоров считаем сумму двух характеристик
+  const reqText = (w, card) => (card && w.type === 'axe' ? `Сила + живуч. ${need(w.type, w.tier)} или ур. ${G.lateLevel(w.tier)}` : `${SKILL[w.type]} ${need(w.type, w.tier)} или уровень ${G.lateLevel(w.tier)}`); // на карточке длинное имя топоров короче
+  function opens(k, st) { // что откроет характеристика: ближайшее закрытое оружие её класса
+    const type = { str: 'mace', agi: 'sword', atk: 'spear', vit: 'axe' }[k]; if (!type) return '';
+    const W = G.WEAPONS[type], h = { stats: st, level: hero && screen !== 'create' ? hero.level : 1 }, t = W.names.findIndex((_, i) => !G.canWield(h, type, i));
+    return `<small class="opens"><b>${W.name}</b>: ${t < 0 ? 'открыты все' : `«${W.names[t]}» при ${need(type, t)}${k === 'vit' ? ' вместе с силой' : ''}, ещё ${lack(st, type, t)}`}</small>`;
+  }
+  const statRows = (st, base, pts) => Object.keys(G.STATS).map((k) => `<div class="statrow"><b>${G.STATS[k][0]}</b><button class="pm" data-a="st:${k}:-1" ${st[k] <= base[k] ? 'disabled' : ''} aria-label="Меньше">−</button><span class="v">${st[k]}</span><button class="pm" data-a="st:${k}:1" ${pts ? '' : 'disabled'} aria-label="Больше">+</button><span class="muted">${STAT_TXT[k] || G.STATS[k][1]}${opens(k, st)}</span></div>`).join('');
   const ones = { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 };
   function create() {
-    const L = draft.look, sw = (key, arr) => arr.map((x) => `<button class="sw ${L[key] === x ? 'on' : ''}" style="background:${x}" data-a="look:${key}:${x}" aria-label="${x}"></button>`).join('');
-    preview = { f: { look: L, armor: { head: 0, body: 0, arms: 0, legs: 1, shield: 0 }, weapon: { type: 'sword', tier: 0 }, stats: draft.stats }, x: 250, y: 610, s: 1.75 };
-    show('create', `<div class="panel" style="left:500px;top:26px;width:750px"><h2>Новичок в лудусе</h2>
-      <div class="row" style="margin:10px 0"><b>Имя</b><input id="nm" type="text" maxlength="16" value="${esc(draft.name)}"><b>Кожа</b>${sw('skin', G.SKIN)}</div>
+    screen = 'create'; const fit = Math.max(...ALL.map((k) => G.skill(draft.stats, k))), L = draft.look, sw = (key, arr) => arr.map((x) => `<button class="sw ${L[key] === x ? 'on' : ''}" style="background:${x}" data-a="look:${key}:${x}" aria-label="${x}"></button>`).join('');
+    preview = { f: { look: L, armor: { head: 0, body: 0, arms: 0, legs: 1, shield: 0 }, weapon: { type: draft.wt, tier: 0 }, stats: draft.stats }, x: 250, y: 610, s: 1.75 };
+    show('create', `<div class="panel newbie" style="left:500px;top:8px;width:750px"><h2>Новичок в лудусе</h2>
+      <div class="row" style="margin:7px 0"><b>Имя</b><input id="nm" type="text" maxlength="16" value="${esc(draft.name)}"><b>Кожа</b>${sw('skin', G.SKIN)}</div>
       <div class="row" style="margin-bottom:10px">${btn('cyc:hair:5', 'Причёска', 'alt sm')}${btn('cyc:beard:3', 'Борода', 'alt sm')}<b>Волосы</b>${sw('hairCol', G.HAIR)}</div>
       <div class="row between"><h3>Характеристики</h3><h3>Очков: ${draft.points}</h3></div>${statRows(draft.stats, ones, draft.points)}
-      <div class="row between" style="margin-top:16px">${btn('title', 'Назад', 'alt')}<span class="muted">${draft.points ? 'Ланиста ждёт: раздайте все очки' : 'Готов к песку'}</span>${btn('born', 'На арену!', 'gold', draft.points > 0)}</div></div>`);
+      <h3 style="margin:6px 0 12px">Первое оружие</h3><div class="cards starters">${ALL.map((k) => `<button class="card arm ${draft.wt === k ? 'own' : ''}" data-a="wt:${k}"><canvas width="150" height="46" data-wt="${k}"></canvas><b>${G.WEAPONS[k].names[0]}</b><small class="fxn">${SKILL[k]}</small>${fit > 1 && G.skill(draft.stats, k) === fit ? '<i class="mark">Вам подходит</i>' : ''}</button>`).join('')}</div>
+      <div class="row between" style="margin-top:10px">${btn('title', 'Назад', 'alt')}<span class="muted">${draft.points ? 'Ланиста ждёт: раздайте все очки' : 'Готов к песку'}</span>${btn('born', 'На арену!', 'gold', draft.points > 0)}</div></div>`);
+    ui.querySelectorAll('[data-wt]').forEach((e) => G.iconWeapon(e, { type: e.dataset.wt, tier: 0 }));
     $('#nm').oninput = (e) => (draft.name = e.target.value);
   }
   on.look = (k, v) => { draft.look[k] = v; create(); };
   on.cyc = (k, n) => { draft.look[k] = (draft.look[k] + 1) % +n; create(); };
+  on.wt = (k) => { draft.wt = k; create(); };
   on.st = (k, d) => { d = +d; draft.stats[k] += d; draft.points -= d; screen === 'create' ? create() : heroScreen(); };
-  on.born = () => { hero = G.newHero(draft.name.trim() || 'Безымянный', draft.look, draft.stats); hero.story = {}; save(); scene(ST.intro, () => { town(); }, { art: 'intro' }); };
+  on.born = () => { hero = G.newHero(draft.name.trim() || 'Безымянный', draft.look, draft.stats, draft.wt); hero.story = {}; save(); scene(ST.intro, () => { town(); }, { art: 'intro' }); };
 
   // ---------- Сюжетные сцены ----------
   const ST = G.STORY; let SC = null, VS = null;
@@ -191,79 +204,121 @@
   // ---------- Казарма ----------
   on.hero = () => { draft = { stats: Object.assign({}, hero.stats), points: hero.points }; heroScreen(); };
   function heroScreen() {
-    const t = G.derive(Object.assign({}, hero, { stats: draft.stats })), [a, b] = G.weaponDmg(hero.weapon), k = (1 + t.stats.str * 0.06) * (1 + G.fxOf(hero).dmg);
+    const t = G.derive(Object.assign({}, hero, { stats: draft.stats })), [a, b] = G.hitDmg(t), spent = Object.values(draft.stats).some((v) => v > 1);
     preview = { f: t, x: 230, y: 610, s: 1.6 };
-    show('hero', topbar(true) + `<div class="panel" style="left:450px;top:74px;width:800px;height:630px"><div class="row between"><h2>Лудус</h2><h3>Свободных очков: ${draft.points}</h3></div>${statRows(draft.stats, hero.stats, draft.points)}
-      <div class="facts">${[['hp', 'Здоровье', t.maxHp], ['ar', 'Броня', t.maxAr], ['st', 'Силы', t.maxSt], ['mp', 'Мана', t.maxMp], ['normal', 'Урон', `${Math.round(a * k)}–${Math.round(b * k)}`], ['crown', 'Победы', hero.totalWins], ['poison', 'Поражения', hero.losses]].map(([i, n, v]) => `<span>${ic(i, i)}<b>${v}</b><small>${n}</small></span>`).join('')}</div>
+    show('hero', topbar(true) + `<div class="panel" style="left:450px;top:74px;width:800px;height:630px"><div class="row between"><h2>Лудус</h2><h3>Свободных очков: ${draft.points}</h3>${btn('respec', `Сбросить очки · ${gold(price(G.respecPrice(hero)))}`, 'sm alt', !spent)}</div>${statRows(draft.stats, hero.stats, draft.points)}
+      <div class="facts">${[['hp', 'Здоровье', t.maxHp], ['ar', 'Броня', t.maxAr], ['st', 'Силы', t.maxSt], ['mp', 'Мана', t.maxMp], ['normal', 'Урон', `${a}–${b}`], ['crown', 'Победы', hero.totalWins], ['poison', 'Поражения', hero.losses]].map(([i, n, v]) => `<span>${ic(i, i)}<b>${v}</b><small>${n}</small></span>`).join('')}</div>
       <h3>Реликвии</h3><div class="relics">${hero.relics.map((r) => `<span title="${G.RELICS[r][0]}: ${G.RELICS[r][2]}">${ic(r)}<span><b>${G.RELICS[r][0]}</b><small>${G.RELICS[r][2]}</small></span></span>`).join('') || '<span class="muted">Пока пусто. Реликвию даёт победа над чемпионом.</span>'}</div></div>`);
   }
 
-  // ---------- Лавки ----------
-  let shopKind, tab;
-  on.shop = (k) => { shopKind = k; tab = k === 'weapon' ? hero.weapon.type : k === 'armor' ? 'head' : ''; shop(); };
-  on.tab = (t) => { tab = t; shop(); };
-  const price = (p) => Math.max(1, Math.round(p * G.discount(hero)));
-  const tradeW = () => hero.weapon.tr ? 0 : Math.round(G.weaponPrice(hero.weapon.tier) * 0.3 + (hero.weapon.up || 0) * 15), tradeA = (s) => { const g = G.garb(hero.worn[s]); return hero.armor[s] && (g || !hero.worn[s]) ? Math.round((g ? G.garbPrice : G.armorPrice)(s, hero.armor[s]) * 0.3) : 0; };
-  const TW = (id) => { const t = G.TROPHIES[id]; return Object.assign({ type: t.type, tier: t.tier, up: 0, el: t.el || null, tr: id }, hero.kept[id]); }, keep = () => { const w = hero.weapon; if (w.tr) hero.kept[w.tr] = { up: w.up || 0, el: w.el }; } /* заточка трофея не пропадает */, worn = (id) => hero.weapon.tr === id || Object.values(hero.worn).includes(id);
-  // Полка класса: по уровням, сначала обычное оружие, за ним второе из G.ARMS. Ключ карточки «уровень» или «уровень.вариант»
-  const rack = () => G.WEAPONS[tab].names.flatMap((n, t) => ['' + t].concat(G.armIds(tab, t).map((v) => t + '.' + v))), SW = (id) => { const [t, v] = id.split('.'), w = { type: tab, tier: +t, up: 0, el: null }; if (v) w.v = v; return w; };
-  const inHand = (x) => { const w = hero.weapon; return !w.tr && w.type === x.type && w.tier === x.tier && (w.v || '') === (x.v || ''); };
-  const wCost = (t) => Math.max(0, price(G.weaponPrice(t)) - tradeW()), aCost = (s, t, g) => Math.max(0, price((g ? G.garbPrice : G.armorPrice)(s, t)) - tradeA(s));
-  // Полка бронника: семь обычных вещей, подсказка и по вещи от каждой школы (всегда того уровня, до которого дорос герой)
-  const wear = (id) => { const g = G.garb(id), w = Object.assign({}, hero.worn); if (g) w[tab] = id; else delete w[tab]; return { armor: Object.assign({}, hero.armor, { [tab]: g ? g.t : +id }), worn: w }; };
-  const plain = (t) => { const own = hero.armor[tab] === t && !hero.worn[tab], L = G.reqLevel(t) > hero.level; return `<button class="card arm ${own ? 'own' : L ? 'lock' : ''}" data-a="buyA:${t}" data-pv="a|${t}"><canvas width="150" height="84" data-ic="a|${t}"></canvas><b>${G.SLOTS[tab][2][t]}</b><span class="ln">Броня ${G.armorVal(tab, t)}<span class="pr">${own ? 'Надето' : L ? 'Уровень ' + G.reqLevel(t) : gold(aCost(tab, t))}</span></span></button>`; };
-  const garb = (s) => {
-    const S = G.SETS[s], t = G.topTier(hero.level), id = s + ':' + t, own = hero.worn[tab] === id, old = (G.garb(hero.worn[tab]) || {}).s === s, c = G.setCount(hero, s), x = S.steps.find((q) => c < q[0]) || S.steps[S.steps.length - 1], n = Math.min(x[0], c); // x: ближайшая ступень набора
-    return `<button class="card arm garb ${own ? 'own' : ''}" data-a="buyA:${id}" data-pv="a|${id}"><canvas width="150" height="84" data-ic="a|${id}"></canvas><b>${S.items[tab]}</b><small class="fxn">${S.note}</small><span class="ln">Броня ${G.garbVal(tab, s, t)}<span class="pr">${own ? 'Надето' : (old ? '<u title="Улучшить до вашего уровня">↑</u> ' : '') + gold(aCost(tab, t, 1))}</span></span><small class="set ${n >= x[0] ? 'on' : ''}"><span class="pips">${Array.from({ length: x[0] }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>Набор: ${x[2]}</small></button>`;
+  // Сброс очков: за монеты и только после вопроса, черновик распределения тоже возвращается
+  on.respec = () => {
+    if ($('#ask')) return; const p = price(G.respecPrice(hero)); if (hero.gold < p) return toast(`Сброс стоит ${p} монет`);
+    ui.insertAdjacentHTML('beforeend', `<div class="veil" id="ask"><div class="panel center" role="dialog" aria-label="Сбросить очки?" style="width:540px;top:330px"><h2>Начать учёбу заново?</h2><p>Все характеристики вернутся к единице, очки можно раздать снова. Оружие и броня останутся у вас. Следующий сброс будет дороже.</p><div class="row" style="justify-content:center">${btn('stay', 'Оставить как есть', 'gold')}${btn('respecYes', `Сбросить · ${gold(p)}`)}</div></div></div>`);
+    $('#ask .btn').focus({ preventScroll: true });
   };
+  on.respecYes = () => { if (!pay(price(G.respecPrice(hero)))) return; hero.stats = draft.stats; hero.points = draft.points; G.respec(hero); save(); on.hero(); toast('Очки возвращены: ' + hero.points); };
+
+  // ---------- Лавки ----------
+  let shopKind, tab, pageNo = 0, setId = null, tried = false, sure = null; // setId набор на вкладке «Наборы», tried он примерен целиком, sure слабое оружие ждёт второго нажатия
+  const PAGE = 12, myPage = () => { const i = rack().findIndex((id) => inHand(SW(id))); return i < 0 ? 0 : Math.floor(i / PAGE); };
+  const openTab = (t) => { tab = t; tried = false; sure = null; pageNo = G.WEAPONS[t] ? myPage() : 0; };
+  on.shop = (k) => { shopKind = k; openTab(k === 'weapon' ? hero.weapon.type : k === 'armor' ? 'head' : ''); shop(); };
+  on.tab = (t) => { openTab(t); shop(); };
+  on.page = (n) => { pageNo = +n; sure = null; shop(); };
+  on.set = (s) => { setId = s; tried = false; shop(); };
+  on.tryOn = () => { tried = !tried; shop(); };
+  const price = (p) => Math.max(1, Math.round(p * G.discount(hero)));
+  const tradeW = () => hero.weapon.tr ? 0 : Math.round(G.weaponPrice(hero.weapon.tier) * 0.3 + (hero.weapon.up || 0) * 15), tradeA = (s) => { const g = G.garb(hero.worn[s]); return hero.armor[s] && (g || !hero.worn[s]) ? Math.round((g ? G.garbPrice(s, hero.armor[s], g.s) : G.armorPrice(s, hero.armor[s])) * 0.3) : 0; };
+  const TW = (id) => { const t = G.TROPHIES[id]; return Object.assign({ type: t.type, tier: t.tier, up: 0, el: t.el || null, tr: id }, hero.kept[id]); }, keep = () => { const w = hero.weapon; if (w.tr) hero.kept[w.tr] = { up: w.up || 0, el: w.el }; } /* заточка трофея не пропадает */, worn = (id) => hero.weapon.tr === id || Object.values(hero.worn).includes(id);
+  // Полка класса: по уровням, сначала обычное оружие, за ним второе из G.ARMS. Ключ карточки «класс.уровень» или «класс.уровень.вариант»
+  const rack = () => G.WEAPONS[tab].names.flatMap((n, t) => [tab + '.' + t].concat(G.armIds(tab, t).map((v) => tab + '.' + t + '.' + v))), SW = (id) => { const [type, t, v] = id.split('.'), w = { type, tier: +t, up: 0, el: null }; if (v) w.v = v; return w; };
+  const inHand = (x) => { const w = hero.weapon; return !w.tr && w.type === x.type && w.tier === x.tier && (w.v || '') === (x.v || ''); };
+  const wCost = (t, v) => Math.max(0, price(G.weaponPrice(t, v)) - tradeW()), aCost = (s, t, g) => Math.max(0, price(g ? G.garbPrice(s, t, g) : G.armorPrice(s, t)) - tradeA(s));
+  // Полка бронника: семь обычных вещей, подсказка и по вещи от каждой школы (всегда того уровня, до которого дорос герой)
+  const wear = (slot, id) => { const g = G.garb(id), w = Object.assign({}, hero.worn); if (g) w[slot] = id; else delete w[slot]; return { armor: Object.assign({}, hero.armor, { [slot]: g ? g.t : +id }), worn: w }; };
+  const plain = (t) => { const own = hero.armor[tab] === t && !hero.worn[tab], L = G.reqLevel(t) > hero.level; return `<button class="card arm ${own ? 'own' : L ? 'lock' : ''}" data-a="buyA:${tab}:${t}" data-pv="a|${tab}|${t}"><canvas width="150" height="84" data-ic="a|${tab}|${t}"></canvas><b>${G.SLOTS[tab][2][t]}</b><span class="ln">Броня ${G.armorVal(tab, t)}<span class="pr">${own ? 'Надето' : L ? 'Уровень ' + G.reqLevel(t) : gold(aCost(tab, t))}</span></span></button>`; };
+  const pips = (n, all) => `<span class="pips">${Array.from({ length: all }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+  const garb = (s, slot) => {
+    const S = G.SETS[s], t = G.topTier(hero.level), id = s + ':' + t, own = hero.worn[slot] === id, old = (G.garb(hero.worn[slot]) || {}).s === s, c = G.setCount(hero, s), x = G.nextStep(hero, s) || S.steps[S.steps.length - 1], n = Math.min(x[0], c), page = tab === 'set';
+    if (!G.partOpen(hero, s, slot)) return closed(S.items[slot], `data-ic="a|${slot}|${id}"`, slot);
+    return `<button class="card arm garb ${own ? 'own' : ''}" data-a="buyA:${slot}:${id}" data-pv="a|${slot}|${id}"><canvas width="150" height="84" data-ic="a|${slot}|${id}"></canvas><b>${S.items[slot]}</b><small class="fxn">${S.note}</small><span class="ln">Броня ${G.garbVal(slot, s, t)}<span class="pr">${own ? 'Надето' : (old ? '<u title="Улучшить до вашего уровня">↑</u> ' : '') + gold(aCost(slot, t, s))}</span></span>${page ? '' : `<small class="set ${n >= x[0] ? 'on' : ''}">${pips(n, x[0])}Набор: ${x[2]}</small>`}</button>`;
+  };
+  const closed = (name, icon, part) => `<div class="card arm hid"><canvas width="150" height="84" ${icon}></canvas><b>${name}</b><small class="fxn">Привезут в город</small><span class="ln mid">${G.CITIES[G.FAR_CITY[part]].name}</span></div>`;
+  // Карточка оружия: урон уже с характеристикой героя. Закрытому нужна строка порога и сколько не хватает
+  const BIG_TXT = () => `Двуручное: щит не действует, урон +${Math.round(G.BIG.dmg * 100)}%, удары дороже на ${Math.round(G.BIG.cost * 100 - 100)}%`;
+  const weaponCard = (id, tall) => {
+    const x = SW(id), own = inHand(x), L = !G.canWield(hero, x.type, x.tier), A = G.ARMS[x.v], big = G.isBig(x);
+    return `<button class="card arm ${own ? 'own' : L ? 'lock' : ''}" data-a="buyW:${id}" data-pv="w|${id}"><canvas width="150" height="${tall ? 84 : 58}" data-ic="w|${id}"></canvas>${big ? `<i class="mark two" title="${BIG_TXT()}">Двуручное, без щита</i>` : ''}<b>${G.weaponName(x)}</b><small class="fxn">${A ? A.note : ''}</small>${L && !own ? `<small class="req">${reqText(x, 1)}</small>` : ''}<span class="ln">Урон ${G.hitDmg(Object.assign({}, hero, { weapon: x })).join('–')}<span class="pr">${own ? 'В руках' : L ? 'ещё ' + lack(hero.stats, x.type, x.tier) : gold(wCost(x.tier, x.v))}</span></span></button>`;
+  };
+  // Вкладка «Наборы»: один набор целиком, его ступени и примерка. Школы и сеты дальних земель (far) устроены одинаково
+  const many = (n) => n + (n === 1 ? ' вещь' : n < 5 ? ' вещи' : ' вещей');
+  const fullSet = (s) => { const S = G.SETS[s], t = G.topTier(hero.level), f = Object.assign({}, hero, { armor: Object.assign({}, hero.armor), worn: Object.assign({}, hero.worn) }); for (const k in S.items) { f.armor[k] = t; f.worn[k] = s + ':' + t; } const a = G.ARMS[S.weapon]; if (a) f.weapon = { type: a.type, tier: a.tier, up: 0, el: null, v: S.weapon }; else if (S.weapon) f.weapon = TW(S.weapon); return f; };
+  function setsPage() {
+    const ids = Object.keys(G.SETS), far = ids.filter((s) => G.SETS[s].far); if (!G.SETS[setId]) setId = ids.slice().sort((a, b) => G.setCount(hero, b) - G.setCount(hero, a))[0];
+    const S = G.SETS[setId], n = G.setCount(hero, setId), all = G.setParts(setId).length, next = G.nextStep(hero, setId), chip = (s) => `<button class="tab chip ${s === setId ? 'on' : ''}" data-a="set:${s}">${G.SETS[s].name}${G.setCount(hero, s) ? ` <small>${G.setCount(hero, s)}/${G.setParts(s).length}</small>` : ''}</button>`;
+    const part = (k) => { if (k !== 'weapon') return garb(setId, k); const a = G.ARMS[S.weapon]; if (!a) return trophies([S.weapon], 150, 84); const id = `${a.type}.${a.tier}.${S.weapon}`; return G.partOpen(hero, setId, k) ? weaponCard(id, true) : closed(a.name, `data-ic="w|${id}"`, k); };
+    return `<div class="chips"><b>Школы</b>${ids.filter((s) => !G.SETS[s].far).map(chip).join('')}</div>${far.length ? `<div class="chips"><b>Дальние земли</b>${far.map(chip).join('')}</div>` : ''}
+      <div class="cards three">${G.setParts(setId).map(part).join('')}</div>
+      <div class="setbar"><div><b>${S.name}: собрано ${n} из ${all}</b> ${pips(n, all)}<br>${next ? `Ещё ${many(next[0] - n)}, и вы получите: <b>${next[2]}</b>` : 'Все прибавки набора действуют'}<div class="steps">${S.steps.map((x) => `<span class="${n >= x[0] ? 'on' : ''}">${many(x[0])}: ${x[2]}</span>`).join('')}</div></div>${btn('tryOn', tried ? 'Снять примерку' : 'Примерить целиком', 'sm ' + (tried ? 'alt' : 'gold'))}</div>`;
+  }
   const pay = (n) => { if (hero.gold < n) { toast('Не хватает монет'); return false; } hero.gold -= n; G.sfx('coin'); save(); return true; };
   // Витрина трофеев: до победы силуэт и имя владельца, купленная вещь остаётся у героя навсегда
   const trCost = (id) => { const t = G.TROPHIES[id]; return hero.bought.includes(id) ? 0 : Math.max(1, price(G.trophyPrice(id)) - (t.slot === 'weapon' ? tradeW() : tradeA(t.slot))); };
-  const trTab = () => `<button class="tab tr ${tab === 'tr' ? 'on' : ''}" data-a="tab:tr">Трофеи</button>`;
+  const trTab = () => `<button class="tab tr ${tab === 'tr' ? 'on' : ''}" data-a="tab:tr">Трофеи</button><button class="tab ${tab === 'set' ? 'on' : ''}" data-a="tab:set">Наборы</button>`;
   function trophies(ids, w, h) {
     return ids.map((id) => {
-      const t = G.TROPHIES[id], open = hero.trophies.includes(id), own = worn(id), L = G.reqLevel(t.tier) > hero.level, W = t.slot === 'weapon';
-      const st = W ? 'Урон ' + G.weaponDmg(TW(id)).join('–') : `Броня ${G.armorVal(t.slot, t.tier)}`;
-      const cost = `<span class="pr">${own ? (W ? 'В руках' : 'Надето') : L ? 'Уровень ' + G.reqLevel(t.tier) : hero.bought.includes(id) ? (W ? 'Взять' : 'Надеть') : gold(trCost(id))}</span>`;
-      const body = open ? (W ? `<b>${t.name}</b><br>${st}<br><small class="fxn">${t.note}</small><br>${cost}` : `<b>${t.name}</b><small class="fxn">${t.note}</small><span class="ln">${st}${cost}</span>`) : `<b>${W ? { sword: 'Меч', axe: 'Топор', mace: 'Булава', spear: 'Копьё' }[t.type] : G.SLOTS[t.slot][0]}</b><br><small class="fxn">Победите бойца: ${G.trophyFoe(id)}</small>`;
-      return `<button class="card trophy ${open && !W ? 'arm ' : ''}${!open ? 'hid' : own ? 'own' : L ? 'lock' : ''}" data-a="buyT:${id}" ${open ? `data-pv="t:${id}"` : ''}><canvas width="${w}" height="${h}" data-ic="t:${id}"></canvas>${body}</button>`;
+      const t = G.TROPHIES[id], open = hero.trophies.includes(id), own = worn(id), W = t.slot === 'weapon', got = hero.bought.includes(id), L = !got && (W ? !G.canWield(hero, t.type, t.tier) : G.reqLevel(t.tier) > hero.level); // купленное не закрывается
+      const st = W ? 'Урон ' + G.hitDmg(Object.assign({}, hero, { weapon: TW(id) })).join('–') : `Броня ${G.armorVal(t.slot, t.tier)}`;
+      const cost = `<span class="pr">${own ? (W ? 'В руках' : 'Надето') : L ? (W ? 'ещё ' + lack(hero.stats, t.type, t.tier) : 'Уровень ' + G.reqLevel(t.tier)) : got ? (W ? 'Взять' : 'Надеть') : gold(trCost(id))}</span>`;
+      const body = open ? (W ? `<b>${t.name}</b><br>${st}<br><small class="fxn">${t.note}</small><br>${L ? `<small class="req">${reqText(t, 1)}</small>` : ''}${cost}` : `<b>${t.name}</b><small class="fxn">${t.note}</small><span class="ln">${st}${cost}</span>`) : `<b>${W ? { sword: 'Меч', axe: 'Топор', mace: 'Булава', spear: 'Копьё' }[t.type] : G.SLOTS[t.slot][0]}</b><br><small class="fxn">Победите бойца: ${G.trophyFoe(id)}</small>`;
+      return `<button class="card trophy ${open && !W ? 'arm ' : ''}${!open ? 'hid' : own ? 'own' : L ? 'lock' : ''}" data-a="buyT:${id}" ${open ? `data-pv="t|${id}"` : ''}><canvas width="${w}" height="${h}" data-ic="t|${id}"></canvas>${body}</button>`;
     }).join('');
   }
   function shop() {
-    preview = { f: hero, x: 210, y: 610, s: 1.5 };
+    // на примерке щита двуручное оружие ненадолго сменяет обычное, иначе щита не видно
+    const dress = (f, slot) => (slot === 'shield' && G.isBig(f.weapon) ? Object.assign({}, f, { weapon: { type: f.weapon.type, tier: f.weapon.tier } }) : f), base = tab === 'set' && tried && G.SETS[setId] ? fullSet(setId) : dress(hero, tab);
+    preview = { f: base, x: 210, y: 610, s: 1.5 };
     let h = '';
     if (shopKind === 'weapon') {
       const w = hero.weapon, up = w.up || 0;
-      h = `<h2>Оружейник</h2><div class="tabs">${Object.keys(G.WEAPONS).map((k) => `<button class="tab ${tab === k ? 'on' : ''}" data-a="tab:${k}">${G.WEAPONS[k].name}</button>`).join('')}${trTab()}<span class="muted" style="align-self:center;margin-left:10px">${tab === 'tr' ? 'Оружие побеждённых' : G.WEAPONS[tab].perk}</span></div>
-      <div class="cards${tab === 'tr' ? '' : ' rack'}" style="grid-template-columns:repeat(4,minmax(0,1fr))">${tab === 'tr' ? trophies(Object.keys(G.TROPHIES).filter((k) => G.TROPHIES[k].slot === 'weapon'), 150, 84) : rack().map((id) => { const x = SW(id), t = x.tier, own = inHand(x), L = G.reqLevel(t) > hero.level, A = G.ARMS[x.v], k = 1 + ((A && A.fx.dmg) || 0), [a, b] = G.weaponDmg(x).map((n) => Math.round(n * k)); return `<button class="card arm ${own ? 'own' : L ? 'lock' : ''}" data-a="buyW:${id}" data-pv="w:${id}"><canvas width="150" height="66" data-ic="w:${id}"></canvas><b>${G.weaponName(x)}</b><small class="fxn">${A ? A.note : ''}</small><span class="ln">Урон ${a}–${b}<span class="pr">${own ? 'В руках' : L ? 'Уровень ' + G.reqLevel(t) : gold(wCost(t))}</span></span></button>`; }).join('')}</div>
-      <div class="row" style="margin-top:10px;gap:8px"><b style="flex:1">${G.weaponName(w)}${w.el ? ` <span class="tag">${G.ELEMENTS[w.el][0]}</span>` : ''}</b>${btn('up', up >= 5 ? 'Заточено до предела' : `Заточить +${up + 1} · ${gold(price(G.upgradePrice(w)))}`, 'sm', up >= 5)}${Object.keys(G.ELEMENTS).map((e) => `<button class="btn sm alt" data-a="ench:${e}" title="${G.ELEMENTS[e][2]}" ${w.el === e ? 'disabled' : ''}>${G.ELEMENTS[e][0]} · ${gold(price(G.enchantPrice(w)))}</button>`).join('')}</div>`;
+      const cls = !!G.WEAPONS[tab], l = cls ? rack() : [], pages = Math.ceil(l.length / PAGE); pageNo = G.clamp(pageNo, 0, Math.max(0, pages - 1));
+      const pager = pages > 1 ? `<span class="pager">${btn('page:' + (pageNo - 1), '‹', 'sm alt', !pageNo)}<b>${pageNo + 1} из ${pages}</b>${btn('page:' + (pageNo + 1), '›', 'sm alt', pageNo >= pages - 1)}</span>` : '';
+      h = `<div class="row between shophead"><h2>Оружейник</h2><span class="muted">${tab === 'set' ? 'Вещи одного набора усиливают друг друга' : tab === 'tr' ? 'Оружие побеждённых' : `${G.WEAPONS[tab].perk}. ${SKILL[tab]}: <b>${G.CLASS_STATS[tab].reduce((a, k) => a + hero.stats[k], 0)}</b>${l.slice(pageNo * PAGE, (pageNo + 1) * PAGE).some((id) => G.isBig(SW(id))) ? `<br><small>${BIG_TXT()}</small>` : ''}`}</span>${pager}</div><div class="tabs">${ALL.map((k) => `<button class="tab ${tab === k ? 'on' : ''}" data-a="tab:${k}">${G.WEAPONS[k].name}</button>`).join('')}${trTab()}</div>
+      ${tab === 'set' ? setsPage() : `<div class="cards${cls ? ' rack' : ''}" style="grid-template-columns:repeat(4,minmax(0,1fr))">${cls ? l.slice(pageNo * PAGE, (pageNo + 1) * PAGE).map((id) => weaponCard(id)).join('') : trophies(Object.keys(G.TROPHIES).filter((k) => G.TROPHIES[k].slot === 'weapon'), 150, 84)}</div>
+      <div class="row" style="margin-top:8px;gap:8px"><b style="flex:1">${G.weaponName(w)}${w.el ? ` <span class="tag">${G.ELEMENTS[w.el][0]}</span>` : ''}</b>${btn('up', up >= 5 ? 'Заточено до предела' : `Заточить +${up + 1} · ${gold(price(G.upgradePrice(w)))}`, 'sm', up >= 5)}${Object.keys(G.ELEMENTS).map((e) => `<button class="btn sm alt" data-a="ench:${e}" title="${G.ELEMENTS[e][2]}" ${w.el === e ? 'disabled' : ''}>${G.ELEMENTS[e][0]} · ${gold(price(G.enchantPrice(w)))}</button>`).join('')}</div>`}`;
     } else if (shopKind === 'armor') {
       h = `<h2>Бронник</h2><div class="tabs">${Object.keys(G.SLOTS).map((k) => `<button class="tab ${tab === k ? 'on' : ''}" data-a="tab:${k}">${G.SLOTS[k][0]}</button>`).join('')}${trTab()}</div>
-      <div class="cards" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:${tab === 'tr' ? '7px;line-height:1.15' : '8px'}">${tab === 'tr' ? trophies(Object.keys(G.TROPHIES).filter((k) => G.TROPHIES[k].slot !== 'weapon'), 106, 72) : [1, 2, 3, 4, 5, 6, 7].map(plain).join('') + `<div class="card hint"><b>Доспехи школ</b><span class="pips"><i class="on"></i><i class="on"></i><i class="on"></i></span>Соберите три вещи одной школы и получите прибавку</div>` + Object.keys(G.SETS).filter((s) => G.SETS[s].items[tab]).map(garb).join('')}</div>`;
+      ${tab === 'set' ? setsPage() : `<div class="cards" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:${tab === 'tr' ? '7px;line-height:1.15' : '8px'}">${tab === 'tr' ? trophies(Object.keys(G.TROPHIES).filter((k) => G.TROPHIES[k].slot !== 'weapon'), 106, 72) : [1, 2, 3, 4, 5, 6, 7].map(plain).join('') + `<button class="card hint" data-a="tab:set"><b>Доспехи школ</b><span class="pips"><i class="on"></i><i class="on"></i><i class="on"></i></span>Три вещи одной школы дают прибавку.<br><u>Примерить набор целиком</u></button>` + Object.keys(G.SETS).filter((s) => !G.SETS[s].far && G.SETS[s].items[tab]).map((s) => garb(s, tab)).join('')}</div>${tab === 'shield' && G.isBig(hero.weapon) ? '<p class="muted idle">Пока в руках двуручное оружие, щит за спиной: броню не даёт, но в наборе считается.</p>' : ''}`}`;
     } else {
       h = `<h2>Алхимик</h2><div class="cards" style="grid-template-columns:1fr 1fr;margin-top:8px">${Object.keys(G.SPELLS).map((k) => { const s = G.SPELLS[k], own = hero.spells.includes(k), L = s[4] > hero.level; return `<button class="card ${own ? 'own' : L ? 'lock' : ''}" data-a="buyS:${k}"><div class="relic el-${k}">${ic(k)}</div><b>${s[0]}</b><br>${s[3]}.<br><span class="num mana">${ic('mp')}${s[1]}</span> <span class="pr">${own ? 'Изучено' : L ? 'Уровень ' + s[4] : gold(price(60 + s[4] * 45))}</span></button>`; }).join('')}
       <button class="card" data-a="buyP"><div class="relic el-potion">${ic('potion')}</div><b>Лечебное зелье</b><br>Возвращает 40% здоровья. У вас: ${hero.potions} из 3<br><span class="pr">${gold(price(20 + hero.level * 6))}</span></button></div>`;
     }
-    show('shop', topbar(true) + `<div class="panel" style="left:410px;top:72px;width:850px;height:636px;padding:14px ${shopKind === 'weapon' ? 12 : 22}px">${h}</div>`);
-    ui.querySelectorAll('[data-ic]').forEach((e) => { const [k, t] = e.dataset.ic.split(/[:|](.*)/), T = G.TROPHIES[t]; k === 't' ? (T.slot === 'weapon' ? G.iconWeapon(e, TW(t)) : G.iconArmor(e, T.slot, t, T.slot === 'shield' ? 0.59 : 0.7)) : k === 'w' ? G.iconWeapon(e, SW(t)) : G.iconArmor(e, tab, G.garb(t) ? t : +t, tab === 'shield' ? 0.69 : 0.8); });
+    show('shop', topbar(true) + `<div class="panel" style="left:410px;top:72px;width:850px;height:636px;padding:${shopKind === 'weapon' ? '4px 12px 0' : '14px 22px'}">${h}</div>`);
+    ui.querySelectorAll('[data-ic]').forEach((e) => { const [k, a, b] = e.dataset.ic.split('|'), T = G.TROPHIES[a]; k === 't' ? (T.slot === 'weapon' ? G.iconWeapon(e, TW(a)) : G.iconArmor(e, T.slot, a, T.slot === 'shield' ? 0.59 : 0.7)) : k === 'w' ? G.iconWeapon(e, SW(a)) : G.iconArmor(e, a, G.garb(b) ? b : +b, a === 'shield' ? 0.69 : 0.8); });
     ui.querySelectorAll('[data-pv]').forEach((e) => { // примерка при наведении
-      const [k, t] = e.dataset.pv.split(/[:|](.*)/);
-      e.onpointerenter = () => (preview.f = Object.assign({}, hero, k === 't' ? (G.TROPHIES[t].slot === 'weapon' ? { weapon: TW(t) } : { worn: Object.assign({}, hero.worn, { [G.TROPHIES[t].slot]: t }) }) : k === 'w' ? { weapon: SW(t) } : wear(t)));
-      e.onpointerleave = () => preview && (preview.f = hero);
+      const [k, a, b] = e.dataset.pv.split('|'), T = G.TROPHIES[a], slot = k === 'a' ? a : k === 't' ? T.slot : 'weapon';
+      e.onpointerenter = () => preview && (preview.f = dress(Object.assign({}, hero, k === 'w' ? { weapon: SW(a) } : k === 'a' ? wear(a, b) : slot === 'weapon' ? { weapon: TW(a) } : { worn: Object.assign({}, hero.worn, { [slot]: a }) }), slot));
+      e.onpointerleave = () => preview && (preview.f = base);
     });
   }
   const lvlOk = (l) => l <= hero.level || (toast('Нужен уровень ' + l), false);
-  on.buyW = (id) => { const x = SW(id), t = x.tier; if (inHand(x)) return; if (lvlOk(G.reqLevel(t)) && pay(wCost(t))) { const tr = hero.weapon.tr; keep(); hero.weapon = x; save(); shop(); toast(tr ? 'Трофей ждёт вас в лавке' : 'Старое оружие ушло в зачёт'); } };
+  const handOk = (w) => G.canWield(hero, w.type, w.tier) || (toast(`Нужно: ${reqText(w)}`), false), bigToast = (t) => (G.isBig(hero.weapon) ? 'Двуручное: щит за спиной и не защищает' : t);
+  on.buyW = (id) => {
+    const x = SW(id), t = x.tier, w = hero.weapon, S = G.ARMS[x.v] && G.ARMS[x.v].set; if (inHand(x)) return; if (S && G.SETS[S] && !G.partOpen(hero, S, 'weapon')) return; if (!handOk(x)) return;
+    if (!w.tr && t < w.tier && sure !== id) { sure = id; return toast('Это слабее вашего. Нажмите ещё раз, чтобы обменять'); }
+    if (pay(wCost(t, x.v))) { const tr = w.tr; keep(); hero.weapon = x; sure = null; save(); shop(); toast(bigToast(tr ? 'Трофей ждёт вас в лавке' : 'Старое оружие ушло в зачёт')); }
+  };
   on.buyT = (id) => {
     const t = G.TROPHIES[id]; if (!t || worn(id)) return; if (!hero.trophies.includes(id)) return toast('Сначала победите бойца: ' + G.trophyFoe(id));
-    const W = t.slot === 'weapon', old = hero.bought.includes(id) ? (W ? tradeW() : tradeA(t.slot)) : 0; if (!lvlOk(G.reqLevel(t.tier)) || !pay(trCost(id))) return;
+    const W = t.slot === 'weapon', old = hero.bought.includes(id) ? (W ? tradeW() : tradeA(t.slot)) : 0; if (!hero.bought.includes(id) && !(W ? handOk(t) : lvlOk(G.reqLevel(t.tier)))) return; if (!pay(trCost(id))) return;
     if (!hero.bought.includes(id)) hero.bought.push(id); hero.gold += old; if (W) { keep(); hero.weapon = TW(id); } else { hero.armor[t.slot] = t.tier; hero.worn[t.slot] = id; }
     save(); shop(); toast(t.name + ': ' + t.note);
   };
-  on.buyA = (...p) => {
-    const id = p.join(':'), g = G.garb(id), t = g ? g.t : +id; if (g ? hero.worn[tab] === id : hero.armor[tab] === t && !hero.worn[tab]) return; const had = g && G.setSteps(hero, g.s).length;
-    if (!lvlOk(G.reqLevel(t)) || !pay(aCost(tab, t, g))) return; Object.assign(hero, wear(id)); save(); shop();
-    if (g) { const S = G.SETS[g.s]; const got = G.setSteps(hero, g.s); toast(got.length > had ? `Набор собран (${S.name}): ${got.pop()[2]}` : `${S.items[tab]}: ${S.note}`); }
+  on.buyA = (slot, ...p) => {
+    const id = p.join(':'), g = G.garb(id), t = g ? g.t : +id; if (g ? hero.worn[slot] === id || !G.partOpen(hero, g.s, slot) : hero.armor[slot] === t && !hero.worn[slot]) return; const had = g && G.setSteps(hero, g.s).length;
+    if (!lvlOk(G.reqLevel(t)) || !pay(aCost(slot, t, g && g.s))) return; Object.assign(hero, wear(slot, id)); save(); shop();
+    if (g) { const S = G.SETS[g.s]; const got = G.setSteps(hero, g.s); toast(got.length > had ? `Набор собран (${S.name}): ${got.pop()[2]}` : `${S.items[slot]}: ${S.note}`); }
   };
   on.buyS = (k) => { if (hero.spells.includes(k)) return; if (lvlOk(G.SPELLS[k][4]) && pay(price(60 + G.SPELLS[k][4] * 45))) { hero.spells.push(k); save(); shop(); } };
   on.buyP = () => { if (hero.potions >= 3) return toast('Больше трёх не унести'); if (pay(price(20 + hero.level * 6))) { hero.potions++; save(); shop(); } };
@@ -276,11 +331,11 @@
   on.board = () => {
     preview = null;
     const st = G.stage(hero), champ = st === 'champ', semi = st === 'semi', one = champ || semi, up = hero.champion ? Math.max(0, hero.level - hero.city * 4 - 4) : 0;
-    const ci = hero.city; offers = champ ? [G.makeChampion(hero.city, up)] : semi ? [G.makeSemi(hero.city, up)] : [0, 1, 2].map((d) => G.makeEnemy(hero, d));
+    const ci = hero.city; offers = champ ? [G.makeChampion(hero.city, up)] : semi ? [G.makeSemi(hero.city, up)] : G.makeOffers(hero);
     if (hero.story.ending === 'free' && !champ) offers.forEach((e) => (e.look.corrupt = 0)); // договора нет, порча ушла
     show('board', topbar(true) + `<div class="panel center" style="width:${one ? 560 : 1080}px;top:390px"><h2>${champ ? 'Главный бой игр' : semi ? 'Последний заслон' : 'Афиша боёв'}</h2><p class="muted" style="margin:4px 0 10px">${G.CITIES[hero.city].note}</p>
-      <div class="cards" style="grid-template-columns:repeat(${offers.length},1fr)">${offers.map((e, i) => `<div class="card poster"><canvas width="300" height="270" data-op="${i}"></canvas><h3>${e.name}</h3>${one ? `${semi ? `<b class="risk r2">Полубосс, ${e.school}</b><br>` : ''}<i>«${e.say}»</i><br>` : `<b class="risk r${i}">${['Лёгкий', 'Равный', 'Опасный'][i]}</b> `}Уровень ${e.level} <span class="num hp">${ic('hp')}${e.maxHp}</span> <span class="num ar">${ic('ar')}${e.maxAr}</span><br>${e.relics.map((r) => `<span class="tag">${G.TRAITS[r] || G.RELICS[r][0]}</span>`).join('') || '<span class="muted">Боец без причуд</span>'}<br><span class="pr">${gold(e.gold)} ${exp(e.xp)}</span>${one ? spoils(ci, champ ? 'champ' : 'semi') : ''}<br>${btn('fight:' + i, 'На песок!', 'sm')}</div>`).join('')}</div></div>`);
-    ui.querySelectorAll('[data-op]').forEach((k) => G.drawFighter(k.getContext('2d'), offers[k.dataset.op], G.POSES.idle, { x: 158, y: 256, scale: one ? 0.78 : 0.85, dir: -1 }));
+      <div class="cards" style="grid-template-columns:repeat(${offers.length},1fr)">${offers.map((e, i) => `<div class="card poster"><canvas width="300" height="270" data-op="${i}"></canvas><h3>${e.name}</h3>${one ? `${semi ? `<b class="risk r2">Полубосс, ${e.school}</b><br>` : ''}<i>«${e.say}»</i><br>` : `<b class="risk r${i}">${e.far ? `Гость арены: ${e.school}<br>` : ['Лёгкий', 'Равный', 'Опасный'][i]}</b> `}Уровень ${e.level} <span class="num hp">${ic('hp')}${e.maxHp}</span> <span class="num ar">${ic('ar')}${e.maxAr}</span><br>${e.relics.map((r) => `<span class="tag">${G.TRAITS[r] || G.RELICS[r][0]}</span>`).join('') || '<span class="muted">Боец без причуд</span>'}<br><span class="pr">${gold(e.gold)} ${exp(e.xp)}</span>${one ? spoils(ci, champ ? 'champ' : 'semi') : ''}<br>${btn('fight:' + i, 'На песок!', 'sm')}</div>`).join('')}</div></div>`);
+    ui.querySelectorAll('[data-op]').forEach((k) => G.drawFighter(k.getContext('2d'), G.bare(offers[k.dataset.op]), G.POSES.idle, { x: 158, y: 256, scale: one ? 0.78 : 0.85, dir: -1 }));
     setTimeout(() => { if (screen !== 'board') return; wc.canvas.qk = cv.qk; const m = c.getTransform(); wc.setTransform(m.a, 0, 0, m.d, 0, 0); G.drawArena(wc, ci, time, 0); }, 120); // арена печётся, пока игрок читает афишу
   };
 
@@ -295,7 +350,7 @@
   const hold = (v, fn) => { if (!live(v)) return; if (v.paused) v.held.push(fn); else fn(); };
   const wait = (v, ms) => new Promise((r) => setTimeout(() => hold(v, r), ms));
   const DESC = {
-    back: 'Отступить. От мощного удара можно уйти, и он пройдёт впустую.', fwd: 'Подойти ближе', jump: 'Прыжок через пол-арены с ударом', quick: 'Слабый, но точный. Достаёт с подшагом до двух клеток.', normal: 'Надёжный удар. Достаёт с подшагом до двух клеток.', power: 'Огромный урон и отброс, подшаг на клетку. По стойке почти бесполезен.', kick: 'Подшаг на клетку. Отбрасывает и ломает стойку. У края арены смертельно опасен.',
+    back: 'Отступить. От мощного удара можно уйти, и он пройдёт впустую.', fwd: 'Подойти ближе', jump: 'Прыжок через пол-арены с ударом', quick: 'Слабый, но точный. Достаёт с подшагом до двух клеток.', normal: 'Надёжный удар. Достаёт с подшагом до двух клеток.', power: 'Огромный урон и отброс, подшаг на клетку. По стойке почти бесполезен.', kick: 'Подшаг на клетку. Отбрасывает и ломает стойку. У края арены смертельно опасен. Отлетевший упирается: два хода его не сдвинуть.',
     guard: 'Гасит удар. Мощный удар встречает контратакой. Боится пинка.', jav: 'Бросок издалека', taunt: 'Заводит толпу и сбивает врагу прицел', rest: 'Вернуть половину сил', potion: 'Вылечить 40% здоровья', ult: 'Удар без промаха, ×2,4 урона с любой дистанции!',
   };
   function startFight(enemy) {
@@ -309,7 +364,7 @@
     if (enemy.semi) V.say = { w: 1, text: enemy.say, t: 2400 };
     run(V);
   }
-  const FXI = { burn: ['fireball', 'Горит'], poison: ['poison', 'Отравлен'], bleed: ['bleed', 'Кровотечение'], weak: ['weak', 'Сбит прицел'], stun: ['stun', 'Оглушён'] };
+  const FXI = { burn: ['fireball', 'Горит'], poison: ['poison', 'Отравлен'], bleed: ['bleed', 'Кровотечение'], weak: ['weak', 'Сбит прицел'], hold: ['st', 'Упёрся'], stun: ['stun', 'Оглушён'] };
   function hudSync() {
     if (!V || screen !== 'battle') return;
     for (const w of [0, 1]) {
@@ -343,7 +398,7 @@
       return `<button class="act ${a === 'ult' ? 'ult' : ''} ${A.spell ? 'spell' : ''} ${ok ? '' : 'off'} k-${a}" data-a="do:${a}" data-t="${a}" ${ok ? '' : 'aria-disabled="true"'}><kbd>${KEYS[a][0]}</kbd>${ic(a, 'ic')}<span class="an">${a === 'ult' ? 'Рёв толпы' : A.name}${n ? ` ×${n}` : ''}</span><span class="af"><span class="${A.mp ? 'mana' : 'stam'}">${A.mp || cost ? ic(A.mp ? 'mp' : 'st') + (A.mp || cost) : '<small>даром</small>'}</span>${h ? `<b class="${h >= 75 ? 'hi' : h >= 50 ? 'mid' : 'lo'}">${h}%</b>` : ''}</span></button>`;
     };
     el.innerHTML = `<div class="tip" id="tip">${tipDefault()}</div><div class="acts ${V.busy ? 'wait' : ''}">${list.map(one).join('')}${f.spells.length ? `<div class="spells n${f.spells.length}">${f.spells.map(one).join('')}</div>` : ''}<button class="act quit" data-a="quit" data-t="quit"><kbd>Esc</kbd>${ic('yield', 'ic')}<span class="an">Сдаться</span></button></div>`;
-    el.querySelectorAll('[data-t]').forEach((x) => { const a = x.dataset.t, t = a === 'quit' ? 'Поднять палец и просить пощады. Считается поражением.' : (b.can(0, a) ? '' : why(a) + '. ') + (DESC[a] || G.SPELLS[a][3]); x.onpointerenter = x.onfocus = () => $('#tip') && ($('#tip').textContent = t); x.onpointerleave = x.onblur = () => $('#tip') && V && ($('#tip').textContent = tipDefault()); });
+    el.querySelectorAll('[data-t]').forEach((x) => { const a = x.dataset.t, t = a === 'quit' ? 'Поднять палец и просить пощады. Считается поражением.' : (b.can(0, a) ? '' : why(a) + '. ') + (DESC[a] || G.SPELLS[a][3] + (a === 'heal' ? '' : '. Два раза подряд вдвое слабее')); x.onpointerenter = x.onfocus = () => $('#tip') && ($('#tip').textContent = t); x.onpointerleave = x.onblur = () => $('#tip') && V && ($('#tip').textContent = tipDefault()); });
   }
   // ---------- Сдача ----------
   const pause = (v, p) => { v.paused = p; if (!p) v.held.splice(0).forEach((f) => hold(v, f)); };
@@ -380,7 +435,7 @@
     else if (screen === 'battle' && V) {
       if (esc) return hit(V.paused ? on.stay : on.quit);
       const code = e.code.replace('Numpad', 'Digit'), a = !V.busy && !V.paused && V.list && V.list.find((k) => KEYS[k][1] === code); if (a) hit(() => on.do(a));
-    } else if (esc && ['hero', 'shop', 'board'].includes(screen)) hit(on.town);
+    } else if (esc && ['hero', 'shop', 'board'].includes(screen)) hit($('#ask') ? on.stay : on.town);
   });
 
   async function run(v) {
@@ -455,8 +510,8 @@
       ui.insertAdjacentHTML('beforeend', `<div class="veil soft"><div class="panel center result win" style="width:660px;top:345px"><h2>Победа</h2>${quote(Q ? Q.win : v.enemy.lose)}<p>Распорядитель смотрит на толпу, толпа смотрит на вас. Ваш знак?</p><div class="cards" style="grid-template-columns:1fr 1fr">${card(0, 'Пощадить', 'mercy', 'Уважение: больше опыта', a)}${card(1, 'Обобрать', 'loot', 'До последней сандалии', b)}</div></div></div>`);
       save();
     } else {
-      G.sfx('lose'); const loss = Math.round(hero.gold * 0.15), xp = Math.round(v.enemy.xp * 0.25); hero.gold -= loss; hero.losses++; const up = G.addXp(hero, xp); save();
-      ui.insertAdjacentHTML('beforeend', `<div class="veil soft"><div class="panel center result lose" style="width:560px;top:345px"><h2>${quit ? 'Пощада' : 'Поражение'}</h2>${quote(Q && Q.lose)}<p>${quit ? ST.quitText : 'Лекарь собрал вас по частям. Почти все подошли.'}</p><div class="toll"><span class="num gold">${ic('coin')}−${loss}</span><span class="num">${ic('xp')}+${xp}</span></div>${up ? '<p><b>Новый уровень!</b></p>' : ''}${btn(up ? 'hero' : 'town', up ? 'Раздать очки' : 'В город', 'gold')}</div></div>`);
+      G.sfx('lose'); const { fee: loss, pay: wage, xp } = G.defeat(hero, v.enemy, quit); hero.gold += wage - loss; hero.losses++; const up = G.addXp(hero, xp); save();
+      ui.insertAdjacentHTML('beforeend', `<div class="veil soft"><div class="panel center result lose" style="width:560px;top:345px"><h2>${quit ? 'Пощада' : 'Поражение'}</h2>${quote(Q && Q.lose)}<p>${quit ? ST.quitText : 'Лекарь собрал вас по частям. Почти все подошли.'}</p><div class="toll"><span class="num gold">${ic('coin')}−${loss}</span>${wage ? `<span class="num gold" title="Плата за честный бой">${ic('coin')}+${wage}</span>` : ''}<span class="num">${ic('xp')}+${xp}</span></div>${up ? '<p><b>Новый уровень!</b></p>' : ''}${btn(up ? 'hero' : 'town', up ? 'Раздать очки' : 'В город', 'gold')}</div></div>`);
     }
   }
   on.mercy = (i) => {
@@ -481,7 +536,7 @@
   let spoilDone;
   function spoil(ids, done) {
     if (!ids.length) return done(); V = null; preview = null; SC = null; spoilDone = done; G.sfx('horn');
-    show('spoil', `<div class="panel center" style="width:${ids.length > 1 ? 640 : 420}px"><h2>${ids.length > 1 ? 'Трофеи открыты' : 'Трофей открыт'}</h2><p>Снаряжение побеждённого выставлено в лавке на вкладке «Трофеи».</p><div class="cards" style="grid-template-columns:repeat(${ids.length},1fr)">${ids.map((id) => { const t = G.TROPHIES[id]; return `<div class="card poster"><canvas width="180" height="150" data-tr="${id}"></canvas><h3>${t.name}</h3>${t.slot === 'weapon' ? 'Оружейник' : 'Бронник'}, уровень ${G.reqLevel(t.tier)}<br><small class="fxn">${t.note}</small></div>`; }).join('')}</div><div style="margin-top:12px">${btn('spoil', 'Дальше', 'gold')}</div></div>`);
+    show('spoil', `<div class="panel center" style="width:${ids.length > 1 ? 640 : 420}px"><h2>${ids.length > 1 ? 'Трофеи открыты' : 'Трофей открыт'}</h2><p>Снаряжение побеждённого выставлено в лавке на вкладке «Трофеи».</p><div class="cards" style="grid-template-columns:repeat(${ids.length},1fr)">${ids.map((id) => { const t = G.TROPHIES[id]; return `<div class="card poster"><canvas width="180" height="150" data-tr="${id}"></canvas><h3>${t.name}</h3>${t.slot === 'weapon' ? `Оружейник<br>${reqText(t)}` : `Бронник, уровень ${G.reqLevel(t.tier)}`}<br><small class="fxn">${t.note}</small></div>`; }).join('')}</div><div style="margin-top:12px">${btn('spoil', 'Дальше', 'gold')}</div></div>`);
     ui.querySelectorAll('[data-tr]').forEach((e) => { const t = G.TROPHIES[e.dataset.tr]; t.slot === 'weapon' ? G.iconWeapon(e, TW(e.dataset.tr)) : G.iconArmor(e, t.slot, e.dataset.tr); });
   }
   on.spoil = () => { const d = spoilDone; spoilDone = null; d && d(); };
@@ -504,7 +559,7 @@
   // ---------- Отрисовка ----------
   // Части бойцов печём заранее, пока ничего не движется: в городе, на выходе чемпиона, перед первым ходом и пока игрок думает
   const wc = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); wc.canvas.width = wc.canvas.height = 1;
-  const heat = (f, w, n) => { const m = c.getTransform(); wc.canvas.qk = cv.qk; wc.setTransform(m.a, 0, 0, m.d, 0, 0); return G.warmFighter(wc, f, { dir: w ? -1 : 1, scale: 1.02 }, n); };
+  const heat = (f, w, n) => { const m = c.getTransform(); wc.canvas.qk = cv.qk; wc.setTransform(m.a, 0, 0, m.d, 0, 0); return G.warmFighter(wc, G.bare(f), { dir: w ? -1 : 1, scale: 1.02 }, n); };
   function drawBattle(dt) {
     const v = V; dt *= v.paused ? 0 : v.slow;
     const rest = !v.act.some((A) => A.rig.q.length || A.tw || A.flash > 0) && !v.shots.length && !v.parts.length; if (rest) heat(v.b.f[1], 1, 1) && heat(v.b.f[0], 0, 1);
@@ -604,7 +659,7 @@
     c.globalAlpha = a * f; c.fillStyle = talk ? '#ffc04a' : '#e0481c'; for (const q of [-66, -46, -26, 26, 46, 66]) { c.beginPath(); c.roundRect(q - 3, 114, 6, 58 - Math.abs(q) * 0.45, 3); c.fill(); }
     c.restore();
   }
-  const actor = (f, rig, dt, x, y, dir, sc, mood) => { rig.update(dt, time); G.drawFighter(c, f, rig.p, { x, y, dir, scale: sc, time: time + x, breath: rig.breath, mood }); };
+  const actor = (f, rig, dt, x, y, dir, sc, mood) => { rig.update(dt, time); G.drawFighter(c, G.bare(f), rig.p, { x, y, dir, scale: sc, time: time + x, breath: rig.breath, mood }); };
   function drawScene(dt) {
     const s = SC, o = s.o, w = s.who; s.t += dt; const intro = o.art === 'intro';
     c.drawImage(backdrop(intro ? ['a5', 'a5', 't0', 't0', 'a0'][s.i] : o.bg), 0, 0);
@@ -637,7 +692,7 @@
     else if (SC) drawScene(dt);
     else {
       G.drawTown(c, hero ? hero.city : 0, time); if (screen !== 'town') { c.fillStyle = 'rgba(22,9,24,.62)'; c.fillRect(0, 0, 1280, 720); }
-      if (preview) { pr.update(dt, time); G.drawFighter(c, preview.f, pr.p, { x: preview.x, y: preview.y, scale: preview.s, time, breath: pr.breath }); }
+      if (preview) { pr.update(dt, time); G.drawFighter(c, G.bare(preview.f), pr.p, { x: preview.x, y: preview.y, scale: preview.s, time, breath: pr.breath }); }
     }
   }
   const boss = G.makeChampion(5);
