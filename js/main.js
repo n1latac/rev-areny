@@ -240,7 +240,7 @@
     ui.querySelectorAll('[data-ic]').forEach((e) => { const [k, t] = e.dataset.ic.split(':'), T = G.TROPHIES[t]; k === 't' ? (T.slot === 'weapon' ? G.iconWeapon(e, TW(t)) : G.iconArmor(e, T.slot, t)) : k === 'w' ? G.iconWeapon(e, SW(t)) : G.iconArmor(e, tab, +t); });
     ui.querySelectorAll('[data-pv]').forEach((e) => { // примерка при наведении
       const [k, t] = e.dataset.pv.split(':');
-      e.onpointerenter = () => (preview.f = Object.assign({}, hero, k === 't' ? (G.TROPHIES[t].slot === 'weapon' ? { weapon: TW(t) } : { worn: Object.assign({}, hero.worn, { [G.TROPHIES[t].slot]: t }) }) : k === 'w' ? { weapon: SW(t) } : { armor: Object.assign({}, hero.armor, { [tab]: +t }), worn: Object.assign({}, hero.worn, { [tab]: null }) }));
+      e.onpointerenter = () => (preview.f = Object.assign({}, hero, k === 't' ? (G.TROPHIES[t].slot === 'weapon' ? { weapon: TW(t) } : { worn: Object.assign({}, hero.worn, { [G.TROPHIES[t].slot]: t }) }) : k === 'w' ? { weapon: SW(t) } : { armor: Object.assign({}, hero.armor, { [tab]: +t }), worn: Object.fromEntries(Object.entries(hero.worn).filter(([slot]) => slot !== tab)) }));
       e.onpointerleave = () => preview && (preview.f = hero);
     });
   }
