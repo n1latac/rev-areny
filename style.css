@@ -252,3 +252,17 @@ i.hp { background: linear-gradient(#ff6a5a, #c01d2e 35%, #6f0a1c); } i.ar { back
 #stage:not(.touch) .statcard { min-height: 296px; } #stage:not(.touch) .statcard .fact { padding: 0; } #stage:not(.touch) .statcard .arml { margin-bottom: 2px; }
 .facts .two { grid-column: span 2; } #stage:not(.touch)[data-screen=hero] .statcard { min-height: 276px; padding: 4px 11px 4px; } #stage:not(.touch)[data-screen=hero] .statcard p { margin-bottom: 2px; } #stage:not(.touch)[data-screen=hero] .statcard .arml { margin-bottom: 0; }
 #stage:not(.touch) .card.lock .ln { font-size: 14px; letter-spacing: -.3px; }
+
+/* ---------- Язык ----------
+   Кнопка над звуком. На титуле она рядом с ним и с полным названием языка */
+#lang { position: absolute; right: 10px; top: 618px; width: 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center; gap: 9px; font: 700 15px/1 var(--disp); border-radius: 50%; border: 2px solid #0f080d; color: var(--bone); background: var(--metal), var(--iron); box-shadow: inset 0 1px 0 #8d8194, 0 3px 6px rgba(0,0,0,.6); cursor: pointer; } #lang:hover { filter: brightness(1.25); } #lang:focus-visible { outline: 3px solid #ffcf5a; outline-offset: 2px; }
+#lang .i { display: none; width: 21px; height: 21px; } #lang .full { display: none; }
+#stage[data-screen=title] #lang { top: 666px; right: 60px; width: auto; padding: 0 17px 1px 13px; border-radius: 20px; font-size: 17px; } #stage[data-screen=title] #lang :is(.i, .full) { display: block; } #stage[data-screen=title] #lang .code { display: none; }
+#stage[data-screen=battle] #lang { top: 146px; right: 106px; width: 34px; height: 34px; font-size: 13px; opacity: .85; } #stage[data-screen=versus] #lang { display: none; }
+.touch #lang { top: 80px; width: 64px; height: 64px; font-size: 22px; z-index: 4; } #stage.touch[data-screen=title] #lang { top: 82px; right: 10px; width: auto; height: 64px; padding: 0 24px 2px 18px; border-radius: 32px; font-size: 24px; } .touch #lang .i { width: 30px; height: 30px; }
+#stage.touch[data-screen=battle] #lang { top: 138px; right: auto; left: 170px; width: 64px; height: 64px; font-size: 22px; } #stage.touch:is([data-screen=shop], [data-screen=hero], [data-screen=board], [data-screen=create]) #lang { display: none; }
+.langs .row { margin-top: 8px; }
+[lang=uk] #stage:not(.touch) .statrow .sn { font-size: 14px; letter-spacing: -.3px; }
+[lang=uk] #stage:not(.touch) .an { letter-spacing: -.45px; }
+[lang=uk] .touch .acts .k-rest .an { font-size: 17px; letter-spacing: -.6px; } [lang=uk] .touch .acts.many .k-rest .an { font-size: 15px; }
+#stage.touch[data-screen=choice] #lang { top: 8px; right: 84px; }
