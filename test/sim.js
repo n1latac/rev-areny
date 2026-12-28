@@ -23,10 +23,20 @@ const ones = () => ({ str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 });
   const clad = (st, t, o) => H(st, 'sword', Object.assign({ level: 12, armor: { head: t, body: t, arms: t, legs: t, shield: t } }, o)), arOf = (h) => G.derive(h).maxAr;
   ok([2, 3, 4, 5, 6, 7].every((t) => arOf(clad({}, t)) >= arOf(clad({}, t - 1)) + 50) && arOf(clad({ def: 11 }, 4)) > arOf(clad({}, 4)) && arOf(clad({ str: 11 }, 4)) > arOf(clad({}, 4)), 'ступени брони, защита и сила заметны');
   ok(arOf(clad({}, 4, { relics: ['iron'] })) > arOf(clad({}, 4)) && G.armorHits(clad({}, 4)) > G.armorHits(clad({}, 3)) && G.armorHits(clad({}, 0)) === 0, 'сколько ударов держит броня');
-  { // прежние формулы 1.5: ни один старый герой не стал слабее
+  { // прежние формулы 1.5: броня, крит, рёв и зелье старого героя не слабее. Урон не слабее у всех, кроме топоров с перекосом в живучесть (с 1.7 она даёт им меньше)
     const was = { ar: (s, t) => (t ? Math.round(G.SLOTS[s][1] * (0.1 + 0.9 * t)) : 0), pow: (h) => 1 + 0.06 * Math.max(G.skill(h.stats, h.weapon), Math.max(h.stats.str, h.stats.agi, h.stats.atk) / 2) };
-    for (let i = 0; i < 500; i++) { const st = {}; for (const k in G.STATS) st[k] = 1 + Math.floor(Math.random() * 30); const h = clad(st, 1 + i % 7, { weapon: { type: Object.keys(G.WEAPONS)[i % 4], tier: i % 8 } }); let a = 0; for (const s in G.SLOTS) a += was.ar(s, h.armor[s]); ok(arOf(h) > a && G.power(h) >= was.pow(h) - 1e-9 && G.critOf(st) >= Math.min(20, st.atk * 0.5) && G.cheerOf(st) >= Math.min(0.8, st.cha * 0.03) && G.potionOf(st) >= 0.4, 'старый герой не слабее'); }
+    for (let i = 0; i < 500; i++) { const st = {}; for (const k in G.STATS) st[k] = 1 + Math.floor(Math.random() * 30); const h = clad(st, 1 + i % 7, { weapon: { type: Object.keys(G.WEAPONS)[i % 4], tier: i % 8 } }); let a = 0; for (const s in G.SLOTS) a += was.ar(s, h.armor[s]); ok(arOf(h) > a && (h.weapon.type === 'axe' && st.vit > st.str || G.power(h) >= was.pow(h) - 1e-9) && G.critOf(st) >= Math.min(20, st.atk * 0.5) && G.cheerOf(st) >= Math.min(0.8, st.cha * 0.03) && G.potionOf(st) >= 0.4, 'старый герой не слабее'); }
+    // здоровье с 1.7: у героя, вложившего в живучесть до трети очков, оно почти прежнее, большой перекос теряет, но не обесценивается, и такому герою положен один бесплатный сброс
+    for (let L = 1; L <= 30; L++) for (const part of [0, 0.1, 0.2, 0.3, 0.5, 1]) { const v = Math.round(1 + part * (10 + 4 * (L - 1))), hp = G.derive(H({ vit: v }, 'sword', { level: L })).maxHp, old = 40 + 12 * v + 6 * L; ok(hp >= old * (part <= 0.3 ? 0.84 : part <= 0.5 ? 0.7 : 0.45) && G.derive(H({ vit: v + 12 }, 'sword', { level: L })).maxHp >= hp + 12, 'здоровье старого героя: уровень ' + L + ', живучесть ' + v); }
+    const o = H({ vit: 40, str: 9 }, 'axe', { level: 12, respecs: 2 }), full = G.respecPrice(o); delete o.rules; G.migrateRules(o); ok(o.freeRespec && G.price(o, G.respecPrice(o)) === 0, 'старому герою один сброс бесплатно');
+    G.respec(o); ok(o.points === 47 && !o.freeRespec && G.respecPrice(o) === full && !G.migrateRules(o).freeRespec && !G.migrateRules(H({ vit: 9 })).freeRespec, 'бесплатный сброс только один, новому герою не положен');
     const e = JSON.parse(JSON.stringify(G.makeEnemy(H({}, 'sword', { level: 12, city: 2 }), 2))); e.maxAr = 40; G.derive(e); ok(e.maxAr !== 40 && new G.Battle(H({}), e, G.CITIES[2]).f[1].ar === e.maxAr, 'враг со старой афиши получает нынешнюю броню'); }
+  { // второе дыхание последнего чемпиона
+    const q = new G.Battle(H({ vit: 40 }, 'sword', { level: 24, city: 5 }), G.makeChampion(5), G.CITIES[5]), E = q.f[1], R0 = Math.random; q.f[0].pos = 4; E.pos = 5; E.ar = 0; q.damage(1, 1e5);
+    ok(!q.over && E.revived && E.hp === Math.round(E.maxHp * G.RISE.hp) && E.ar === Math.round(E.maxAr * G.RISE.ar) && q.f[0].pos === 2, 'император встаёт и отбрасывает героя');
+    const fire = (guard, m) => { q.f[0].guard = guard; q.f[0].hp = q.f[0].maxHp; q.ev = []; q.f[0].stats.mag = m; q.flame(1, 100); return q.ev.length ? q.ev[0].hp + q.ev[0].ar : 0; };
+    ok(fire(false, 1) > 0 && fire(true, 1) === 0 && fire(false, 50) < fire(false, 1), 'огонь: стойка спасает, магия ослабляет'); q.f[0].guard = false; q.f[0].pos = 4; q.ev = []; Math.random = () => 0.999; q.strike(1, 'normal'); Math.random = R0; ok(q.ev.some((e) => e.res === 'miss') && q.ev.some((e) => e.src === 'burn'), 'огонь обжигает и при промахе');
+    for (let i = 0; i < 300; i++) ok(q.decide(1) !== 'guard', 'во второй фазе не защищается'); q.damage(1, 1e5); ok(q.over === 'win', 'второй раз император не встаёт'); ok([0, 1, 2, 3, 4].every((i) => !G.makeChampion(i).rise), 'второе дыхание только у последнего'); }
   // большое оружие и сет на временных записях, в игру они не попадают
   const S = Object.keys(G.SETS)[0], items = G.SETS[S].items; G.ARMS.tmpBig = { type: 'sword', tier: 5, name: 'проба', note: '', fx: {}, big: 1, set: 'tmp' }; G.SETS.tmp = { name: 'проба', ar: 1, far: 1, note: '', fx: {}, weapon: 'tmpBig', steps: [[3, { st: 5 }, ''], [6, { dmg: 0.1 }, '']], items };
   const full = H({}, 'sword', { city: 4, armor: { head: 5, body: 5, arms: 5, legs: 5, shield: 5 }, worn: Object.fromEntries(Object.keys(items).map((k) => [k, 'tmp:5'])) }), one = G.derive(Object.assign({}, full)).maxAr;
@@ -112,7 +122,7 @@ function spend(h, b) {
 }
 for (const [ainame, ai] of [['умный', smart], ['случайный', dumb]]) for (const bn in builds) {
   if (process.env.ONLY && !(ainame + '/' + bn).includes(process.env.ONLY)) continue;
-  const res = G.CITIES.map(() => ({ w: 0, n: 0, cw: 0, cn: 0, sw: 0, sn: 0, t: 0, lv: 0, gold: 0 })); let done = 0, told = 0;
+  const res = G.CITIES.map(() => ({ w: 0, n: 0, cw: 0, cn: 0, ct: 0, sw: 0, sn: 0, t: 0, lv: 0, gold: 0 })); let done = 0, told = 0;
   for (let i = 0; i < N; i++) {
     let bd = builds[bn], heard = false, wt = G.pick(Object.keys(G.WEAPONS)); const h = G.newHero('x', {}, ones(), wt); h.points = 10; if (process.env.NAKED) h.armor.legs = 0; let tries = 0, row = 0; // row: поражений подряд, после трёх бот, как и игрок, берёт лёгкий бой
     while (h.city < 6 && tries++ < 150) {
@@ -124,7 +134,7 @@ for (const [ainame, ai] of [['умный', smart], ['случайный', dumb]]
       shop(h, wt); if (process.env.TROPHY) trophies(h, wt); h.potions = 2;
       const st = G.stage(h), ch = st === 'champ', sm = st === 'semi', R = res[h.city];
       const e = ch ? G.makeChampion(h.city) : sm ? G.makeSemi(h.city) : G.makeEnemy(h, row >= 3 ? 0 : 1), { b, t } = fight(h, e, ai), won = b.over === 'win'; row = won ? 0 : row + 1;
-      if (ch) { R.cn++; R.cw += won; R.lv += h.level; } else if (sm) { R.sn++; R.sw += won; } else { R.n++; R.w += won; R.t += t; }
+      if (ch) { R.cn++; R.cw += won; R.ct += t; R.lv += h.level; } else if (sm) { R.sn++; R.sw += won; } else { R.n++; R.w += won; R.t += t; }
       if (won) {
         const r = G.rewards(h, e, b.crowd, false); h.gold += r.gold; G.addXp(h, r.xp);
         if (ch || sm) G.unlock(h, h.city, ch ? 'champ' : 'semi');
@@ -134,5 +144,5 @@ for (const [ainame, ai] of [['умный', smart], ['случайный', dumb]]
     if (h.city >= 6) done++;
   }
   console.log(`\n${ainame} / ${bn}: прошли ${done}/${N}${told ? `, послушали совет ${told}` : ''}`);
-  console.log(res.map((r, i) => `  г${i + 1}: бои ${(100 * r.w / r.n) | 0}% (${(r.t / r.n).toFixed(1)} ход.), полубосс ${(100 * r.sw / r.sn) | 0}%, чемпион ${(100 * r.cw / r.cn) | 0}% на ур.${(r.lv / r.cn).toFixed(1)}`).join('\n'));
+  console.log(res.map((r, i) => `  г${i + 1}: бои ${(100 * r.w / r.n) | 0}% (${(r.t / r.n).toFixed(1)} ход.), полубосс ${(100 * r.sw / r.sn) | 0}%, чемпион ${(100 * r.cw / r.cn) | 0}% на ур.${(r.lv / r.cn).toFixed(1)} (${(r.ct / r.cn).toFixed(1)} ход.)`).join('\n'));
 }
