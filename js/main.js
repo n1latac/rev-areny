@@ -544,7 +544,11 @@
   // Бой живёт, пока он на экране и герой не сдался. Все ожидания идут через hold: мёртвый бой просто никогда не продолжится.
   const live = (v) => V === v && !v.dead;
   const hold = (v, fn) => { if (!live(v)) return; if (v.paused) v.held.push(fn); else fn(); };
-  const wait = (v, ms) => new Promise((r) => setTimeout(() => hold(v, r), ms));
+  // Скорость боя 1 или 2: на неё делятся все ожидания (wait) и умножается время кадра (drawBattle), поэтому удары, полёты и надписи не расходятся
+  let speed = 1; try { speed = localStorage.getItem('rev-areny-speed') === '2' ? 2 : 1; } catch (e) { /* без хранилища бой идёт обычно */ }
+  const wait = (v, ms) => new Promise((r) => setTimeout(() => hold(v, r), ms / speed));
+  const speedSync = () => { stage.classList.toggle('fast', speed > 1); const b = $('#speed'); if (!b) return; b.setAttribute('aria-pressed', speed > 1); b.title = `Скорость боя: ${speed > 1 ? 'двойная' : 'обычная'}${TOUCH ? '' : ' (клавиша X)'}`; };
+  on.speed = () => { speed = 3 - speed; try { localStorage.setItem('rev-areny-speed', speed); } catch (e) { /* не запомним, но сработает */ } speedSync(); $('#speed').blur(); toast(speed > 1 ? 'Бой идёт вдвое быстрее' : 'Обычная скорость боя'); };
   const DESC = {
     back: 'Отступить. От мощного удара можно уйти, и он пройдёт впустую.', fwd: 'Подойти ближе', jump: 'Прыжок через пол-арены с ударом', quick: 'Слабый, но точный. Достаёт с подшагом до двух клеток.', normal: 'Надёжный удар. Достаёт с подшагом до двух клеток.', power: 'Огромный урон и отброс, подшаг на клетку. По стойке почти бесполезен.', kick: 'Подшаг на клетку. Отбрасывает и ломает стойку. У края арены смертельно опасен. Отлетевший упирается: два хода его не сдвинуть.',
     guard: 'Гасит удар. Мощный удар встречает контратакой. Боится пинка.', jav: 'Бросок издалека', taunt: 'Заводит толпу и сбивает врагу прицел', rest: 'Вернуть половину сил', potion: 'Вылечить 40% здоровья', ult: 'Удар без промаха, ×2,4 урона с любой дистанции!',
@@ -554,8 +558,8 @@
     V = { b, enemy, ci: hero.city, act: [0, 1].map((w) => ({ rig: new G.Rig(), x: G.cellX(b.f[w].pos), dir: w ? -1 : 1, walk: 0, mood: null, flash: 0 })), snap: b.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: false, fx: [], left: {} })), crowd: b.crowd, parts: [], fl: [], shots: [], shake: 0, slow: 1, zones: null, busy: true, banner: null, dead: false, paused: false, held: [] };
     const line = (k, cls, n) => `<div class="bar ${cls}" title="${n}">${ic(k)}<div><s class="${k}"></s><i class="${k}"></i><em></em></div></div>`;
     const hud = (w, f) => `<div class="hud ${w ? 'r' : 'l'}" id="h${w}"><div class="nm"><span class="seal">${f.level}</span><span>${esc(f.name)}</span></div>${line('hp', '', 'Здоровье')}<div class="thin">${line('ar', 's', 'Броня')}${line('st', 's', 'Силы')}${f.spells.length ? line('mp', 's', 'Мана') : ''}</div><div class="fx"></div></div>`;
-    show('battle', hud(0, b.f[0]) + hud(1, b.f[1]) + `<div class="crowd"><span>Рёв толпы</span><div class="maw">${ic('ult')}<div class="bar"><div><i></i><em></em></div></div></div></div><div id="acts"></div>`);
-    menu();
+    show('battle', hud(0, b.f[0]) + hud(1, b.f[1]) + `<div class="crowd"><span>Рёв толпы</span><div class="maw">${ic('ult')}<div class="bar"><div><i></i><em></em></div></div></div></div><button id="speed" data-a="speed" aria-label="Ускорить бой вдвое">×2</button><div id="acts"></div>`);
+    speedSync(); menu();
     hudSync(); G.sfx('horn'); G.crowdNoise(0.03);
     if (enemy.semi) V.say = { w: 1, text: enemy.say, t: 2400 };
     run(V);
@@ -622,7 +626,7 @@
     const v = V, a = $('#ask'); if (a) a.remove(); if (!v || v.dead || v.b.over) return;
     v.dead = true; v.paused = false; v.held = []; v.busy = true; v.b.over = 'lose'; v.shots = []; v.zones = null; v.slow = 1; $('#acts').innerHTML = '';
     v.act[0].rig.play([[260, 'rest'], [600, 'rest']], 'rest'); v.act[1].rig.play([], 'win'); v.act[1].mood = 'win'; v.act[1].moodT = 1e9;
-    v.say = { w: 0, text: G.pick(ST.quit), t: 1e9 }; G.sfx('lose'); setTimeout(() => { if (V === v) { v.say = null; finish(v, true); } }, 1700);
+    v.say = { w: 0, text: G.pick(ST.quit), t: 1e9 }; G.sfx('lose'); setTimeout(() => { if (V === v) { v.say = null; finish(v, true); } }, 1700 / speed);
   };
   function tipDefault() {
     const b = V.b, i = b.intent;
@@ -642,7 +646,7 @@
     if (screen === 'scene' && SC) { if (ok || e.code === 'ArrowRight') hit(on.next); else if (esc) hit(on.skip); }
     else if (screen === 'versus') { if (ok || esc) hit(on.go); }
     else if (screen === 'battle' && V) {
-      if (esc) return hit(V.paused ? on.stay : on.quit);
+      if (esc) return hit(V.paused ? on.stay : on.quit); if (e.code === 'KeyX') return hit(on.speed);
       const code = e.code.replace('Numpad', 'Digit'), a = !V.busy && !V.paused && V.list && V.list.find((k) => KEYS[k][1] === code); if (a) hit(() => { G.sfx('tap'); on.do(a); });
     } else if (esc && screen === 'create') { if ($('#ask')) hit(on.stay); } else if (esc && ['hero', 'shop', 'board', 'recap'].includes(screen)) hit($('#ask') ? on.stay : on.town);
   });
@@ -790,7 +794,7 @@
   const wc = document.createElement('canvas').getContext('2d', { willReadFrequently: true }); wc.canvas.width = wc.canvas.height = 1;
   const heat = (f, w, n) => { const m = c.getTransform(); wc.canvas.qk = cv.qk; wc.setTransform(m.a, 0, 0, m.d, 0, 0); return G.warmFighter(wc, G.bare(f), { dir: w ? -1 : 1, scale: 1.02 }, n); };
   function drawBattle(dt) {
-    const v = V; dt *= v.paused ? 0 : v.slow;
+    const v = V; dt *= v.paused ? 0 : v.slow * speed;
     const rest = !v.act.some((A) => A.rig.q.length || A.tw || A.flash > 0) && !v.shots.length && !v.parts.length; if (rest) heat(v.b.f[1], 1, 1) && heat(v.b.f[0], 0, 1);
     c.save();
     if (v.shake > 0.5) { c.translate(G.rnd(-v.shake, v.shake), G.rnd(-v.shake, v.shake) * 0.6); v.shake *= Math.pow(0.992, dt); }
