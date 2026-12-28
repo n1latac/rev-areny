@@ -103,7 +103,7 @@
   // Делегирование кликов: data-a="имя:аргумент"
   const on = {};
   // Звук нажатия по смыслу кнопки: удар в щит, дверь, пергамент. Пустая строка: у действия свой звук
-  const TAP = { fight: 'start', born: 'start', bornYes: 'start', create: 'start', cont: 'start', do: 'tap', town: 'door', shop: 'door', hero: 'door', board: 'door', title: 'door', goto: 'door', gear: 'door', tab: 'leaf', page: 'leaf', set: 'leaf', mySet: 'leaf', rumor: 'leaf', next: 'leaf', skip: 'leaf', part: 'leaf', pick: 'leaf', tryOn: 'pick', wt: 'pick', relic: 'heal', buyW: '', buyA: '', buyT: '', buyS: '', buyP: '', up: '', ench: '', respecYes: '', mercy: '', yield: '' };
+  const TAP = { fight: 'start', born: 'start', bornYes: 'start', create: 'start', cont: 'start', do: 'tap', town: 'door', shop: 'door', hero: 'door', board: 'door', title: 'door', goto: 'door', gear: 'door', lesson: 'leaf', noTut: 'leaf', tab: 'leaf', page: 'leaf', set: 'leaf', mySet: 'leaf', rumor: 'leaf', next: 'leaf', skip: 'leaf', part: 'leaf', pick: 'leaf', tryOn: 'pick', wt: 'pick', relic: 'heal', buyW: '', buyA: '', buyT: '', buyS: '', buyP: '', up: '', ench: '', respecYes: '', mercy: '', yield: '' };
   ui.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (touched && !b) { const t = e.target.closest('[title]'); if (t) toast(t.title); } if (!b || b.disabled || firstTap(b, !e.detail)) return; const [n, ...a] = b.dataset.a.split(':'), s = n === 'st' ? (a[1] > 0 ? 'up' : 'down') : TAP[n] === undefined ? 'click' : TAP[n]; if (s) G.sfx(s); on[n](...a); });
   const muteIc = () => { const m = $('#mute'); m.innerHTML = ic(['sound', 'nomus', 'mute'][G.sound]); m.title = ['Звук и музыка', 'Звук без музыки', 'Звук выключен'][G.sound]; m.setAttribute('aria-label', m.title); }; muteIc();
   $('#mute').onclick = () => { G.setSound((G.sound + 1) % 3); muteIc(); G.sfx('click'); toast($('#mute').title); $('#mute').blur(); };
@@ -296,7 +296,7 @@
     const s = load(); if (!s) return on.bornYes();
     ask('Заменить старого героя?', `<p>Сейчас сохранён боец <b>${esc(s.name)}, уровень ${s.level}</b>. Новый займёт его место, и вернуть старого будет нельзя.</p>`, btn('cont', 'Играть старым', 'gold') + btn('bornYes', 'Заменить новым'));
   };
-  on.bornYes = () => { hero = G.newHero(draft.name.trim() || 'Безымянный', draft.look, draft.stats, draft.wt); hero.story = {}; save(); scene(ST.intro, () => { town(); }, { art: 'intro' }); };
+  on.bornYes = () => { hero = G.newHero(draft.name.trim() || 'Безымянный', draft.look, draft.stats, draft.wt); hero.story = {}; hero.tut = 1; save(); scene(ST.intro, () => { town(); }, { art: 'intro' }); };
 
   // ---------- Сюжетные сцены ----------
   const ST = G.STORY; let SC = null, VS = null;
@@ -526,11 +526,11 @@
   }
   on.board = () => {
     preview = null;
-    const st = G.stage(hero), champ = st === 'champ', semi = st === 'semi', one = champ || semi, up = hero.champion ? Math.max(0, hero.level - hero.city * 4 - 4) : 0;
+    const st = G.stage(hero), champ = st === 'champ', semi = st === 'semi', one = champ || semi, tut = !!hero.tut && !one, up = hero.champion ? Math.max(0, hero.level - hero.city * 4 - 4) : 0;
     const ci = hero.city; offers = champ ? [G.makeChampion(hero.city, up)] : semi ? [G.makeSemi(hero.city, up)] : posters();
     if (hero.story.ending === 'free' && !champ) offers.forEach((e) => (e.look.corrupt = 0)); // договора нет, порча ушла
-    show('board', topbar(true) + `<div class="panel center" style="width:${one ? 560 : 1080}px;top:390px"><h2>${champ ? 'Главный бой игр' : semi ? 'Последний заслон' : 'Афиша боёв'}</h2><p class="muted" style="margin:4px 0 10px">${G.CITIES[hero.city].note}</p>
-      <div class="cards" style="grid-template-columns:repeat(${offers.length},1fr)">${offers.map((e, i) => `<div class="card poster"><canvas width="300" height="270" data-op="${i}"></canvas><h3>${e.name}</h3>${one ? `${semi ? `<b class="risk r2">Полубосс, ${e.school}</b><br>` : ''}<i>«${e.say}»</i><br>` : `<b class="risk r${i}">${e.far ? `Гость арены: ${e.school}<br>` : ['Лёгкий', 'Равный', 'Опасный'][i]}</b> `}Уровень ${e.level} <span class="num hp">${ic('hp')}${e.maxHp}</span> <span class="num ar">${ic('ar')}${e.maxAr}</span><br>${e.relics.map((r) => `<span class="tag" ${noted(TRAIT[r] || G.RELICS[r][2])}>${G.TRAITS[r] || G.RELICS[r][0]}</span>`).join('') || '<span class="muted">Боец без причуд</span>'}<br><span class="pr">${gold(e.gold)} ${exp(e.xp)}</span>${one ? spoils(ci, champ ? 'champ' : 'semi') : ''}<br>${btn('fight:' + i, 'На песок!', 'sm')}</div>`).join('')}</div></div>`);
+    show('board', topbar(true) + `<div class="panel center" style="width:${one ? 560 : 1080}px;top:390px"><h2>${champ ? 'Главный бой игр' : semi ? 'Последний заслон' : 'Афиша боёв'}</h2><p class="muted" style="margin:4px 0 10px">${tut ? `Первый бой учебный: игра подскажет, что делать. ${btn('noTut', 'Пропустить обучение', 'sm alt')}` : G.CITIES[hero.city].note}</p>
+      <div class="cards" style="grid-template-columns:repeat(${offers.length},1fr)">${offers.map((e, i) => `<div class="card poster"><canvas width="300" height="270" data-op="${i}"></canvas><h3>${e.name}</h3>${one ? `${semi ? `<b class="risk r2">Полубосс, ${e.school}</b><br>` : ''}<i>«${e.say}»</i><br>` : `<b class="risk r${i}">${e.far ? `Гость арены: ${e.school}<br>` : ['Лёгкий', 'Равный', 'Опасный'][i]}</b> `}Уровень ${e.level} <span class="num hp">${ic('hp')}${e.maxHp}</span> <span class="num ar">${ic('ar')}${e.maxAr}</span><br>${e.relics.map((r) => `<span class="tag" ${noted(TRAIT[r] || G.RELICS[r][2])}>${G.TRAITS[r] || G.RELICS[r][0]}</span>`).join('') || '<span class="muted">Боец без причуд</span>'}<br><span class="pr">${gold(e.gold)} ${exp(e.xp)}</span>${one ? spoils(ci, champ ? 'champ' : 'semi') : ''}<br>${btn('fight:' + i, tut && i ? 'После обучения' : 'На песок!', 'sm', tut && i > 0)}</div>`).join('')}</div></div>`);
     ui.querySelectorAll('[data-op]').forEach((k) => G.drawFighter(k.getContext('2d'), G.bare(offers[k.dataset.op]), G.POSES.idle, { x: 158, y: 256, scale: one ? 0.78 : 0.85, dir: -1 }));
     setTimeout(() => { if (screen !== 'board') return; wc.canvas.qk = cv.qk; const m = c.getTransform(); wc.setTransform(m.a, 0, 0, m.d, 0, 0); G.drawArena(wc, ci, time, 0); }, 120); // арена печётся, пока игрок читает афишу
   };
@@ -555,7 +555,7 @@
   };
   function startFight(enemy) {
     preview = null; SC = null; const b = new G.Battle(hero, enemy, G.CITIES[hero.city]);
-    V = { b, enemy, ci: hero.city, act: [0, 1].map((w) => ({ rig: new G.Rig(), x: G.cellX(b.f[w].pos), dir: w ? -1 : 1, walk: 0, mood: null, flash: 0 })), snap: b.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: false, fx: [], left: {} })), crowd: b.crowd, parts: [], fl: [], shots: [], shake: 0, slow: 1, zones: null, busy: true, banner: null, dead: false, paused: false, held: [] };
+    V = { b, enemy, ci: hero.city, act: [0, 1].map((w) => ({ rig: new G.Rig(), x: G.cellX(b.f[w].pos), dir: w ? -1 : 1, walk: 0, mood: null, flash: 0 })), snap: b.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: false, fx: [], left: {} })), crowd: b.crowd, parts: [], fl: [], shots: [], shake: 0, slow: 1, zones: null, busy: true, banner: null, dead: false, paused: false, held: [], tut: hero.tut ? 0 : null };
     const line = (k, cls, n) => `<div class="bar ${cls}" title="${n}">${ic(k)}<div><s class="${k}"></s><i class="${k}"></i><em></em></div></div>`;
     const hud = (w, f) => `<div class="hud ${w ? 'r' : 'l'}" id="h${w}"><div class="nm"><span class="seal">${f.level}</span><span>${esc(f.name)}</span></div>${line('hp', '', 'Здоровье')}<div class="thin">${line('ar', 's', 'Броня')}${line('st', 's', 'Силы')}${f.spells.length ? line('mp', 's', 'Мана') : ''}</div><div class="fx"></div></div>`;
     show('battle', hud(0, b.f[0]) + hud(1, b.f[1]) + `<div class="crowd"><span>Рёв толпы</span><div class="maw">${ic('ult')}<div class="bar"><div><i></i><em></em></div></div></div></div><button id="speed" data-a="speed" aria-label="Ускорить бой вдвое">×2</button><div id="acts"></div>`);
@@ -564,6 +564,29 @@
     if (enemy.semi) V.say = { w: 1, text: enemy.say, t: 2400 };
     run(V);
   }
+  // ---------- Учебный бой ----------
+  // hero.tut есть только у нового героя и пропадает после первого боя или по кнопке «Пропустить». V.tut: номер урока, null когда учить нечему.
+  // Застрять нельзя: если нужное действие сейчас невозможно, урок открывает запасные, а отдых доступен всегда
+  const LESSONS = 6;
+  function lesson() {
+    const b = V.b, near = b.dist() <= b.range(0, 'normal'); if (V.tut === 0 && near) V.tut = 1;
+    if (V.tut === 2 || V.tut === 3) b.intent = b.can(1, 'power') ? 'power' : b.can(1, 'normal') ? 'normal' : b.intent; // урок о защите: враг бьёт, если может
+    const i = b.intent, hits = i === 'power' || i === 'normal', f = b.f[0], away = Math.abs(Math.max(0, f.pos - b.stepRange(0)) - b.f[1].pos) > b.range(1, i), key = (k) => (TOUCH ? '' : ` (клавиша ${k})`);
+    const l = [
+      () => ['Подойдите к врагу', `Отсюда его не достать. Нажмите «Шаг»${key('→')}.`, ['fwd']],
+      () => ['Ударьте', 'Процент на кнопке показывает, как часто удар попадает. «Быстрый» точнее, «Удар» сильнее.', ['quick', 'normal']],
+      () => ['Читайте врага', `Табличка над врагом показывает его следующий ход. Сейчас это «${G.ACTIONS[i].name}»${i === 'power' ? ', очень сильный удар' : ''}.`, []],
+      () => ['Защититесь', (i === 'power' ? 'Встаньте в стойку: мощный удар почти не пройдёт, а если враг попадёт, вы сразу ответите.' : 'Встаньте в стойку: она гасит больше половины удара.') + (hits && away ? ' Или отойдите: враг ударит в пустоту.' : ''), hits && away ? ['guard', 'back'] : ['guard']],
+      () => ['Отдохните', 'Почти каждое действие тратит силы, это зелёная полоска вверху. «Отдых» возвращает половину запаса.', ['rest']],
+      () => ['Заведите толпу', 'Удачные удары наполняют «Рёв толпы» вверху, а повторы подряд толпе скучны. Полная шкала даёт удар без промаха. Нажмите «Насмешка».', ['taunt']],
+    ][V.tut]();
+    if (l[2].length && !l[2].some((a) => b.can(0, a))) return { name: l[0], text: `Сейчас это не выйдет. ${why(l[2][0])}. Выберите другое действие.`, allow: ['fwd', 'jump', 'guard', 'rest'].filter((a) => b.can(0, a)) };
+    return { name: l[0], text: l[1], allow: l[2].filter((a) => b.can(0, a)), goal: l[2], next: V.tut === 2, look: { 4: '#h0 .bar:has(i.st)', 5: '.crowd' }[V.tut] };
+  }
+  const lessonBox = (T) => `<div class="lesson" aria-live="polite"><small>Урок ${V.tut + 1} из ${LESSONS}</small><b>${T.name}</b><p>${T.text}</p><div class="row">${T.next ? btn('lesson', 'Понятно', 'sm gold') : ''}<button class="notut" data-a="noTut">Пропустить обучение</button></div></div>`;
+  const tutOff = () => { delete hero.tut; save(); if (V) V.tut = null; };
+  on.lesson = () => { if (V && V.tut === 2 && !V.busy && !V.paused) { V.tut = 3; menu(); } };
+  on.noTut = () => { if (screen === 'board') { tutOff(); return on.board(); } if (V && !V.busy && !V.paused) { tutOff(); menu(); toast('Обучение пропущено, доступны все действия'); } };
   const FXI = { burn: ['fireball', 'Горит'], poison: ['poison', 'Отравлен'], bleed: ['bleed', 'Кровотечение'], weak: ['weak', 'Сбит прицел'], hold: ['st', 'Упёрся'], snare: ['weak', 'Опутан'], stun: ['stun', 'Оглушён'] };
   // Что значит состояние. Числа из правил боя: strike, damage, endRound в js/logic.js. w: 0 герой, 1 враг
   const turns = (n) => (n === 1 ? 'Остался 1 ход' : `Осталось ходов: ${n}`);
@@ -603,12 +626,12 @@
     const el = $('#acts'), far = b.dist() > b.reach(0);
     // показываем только уместное для дистанции, чтобы панель не пестрела
     const list = ids.filter((a) => !(far ? ['quick', 'normal', 'power', 'kick'] : ['jump', 'fwd', 'jav']).includes(a) || b.can(0, a));
-    V.list = list.concat(f.spells);
+    const T = V.tut === null ? null : lesson(); V.list = T ? T.allow : list.concat(f.spells); V.goal = T && T.goal; ui.querySelectorAll('.look').forEach((x) => x.classList.remove('look')); if (T && T.look) $(T.look).classList.add('look');
     const one = (a) => {
       const A = G.ACTIONS[a], cost = b.cost(0, a), ok = b.can(0, a), h = A.base ? b.hit(0, a) : a === 'ult' || (A.spell && a !== 'heal') ? 100 : 0, n = a === 'jav' ? f.jav : a === 'potion' ? f.potions : 0;
       return `<button class="act ${a === 'ult' ? 'ult' : ''} ${A.spell ? 'spell' : ''} ${ok ? '' : 'off'} k-${a}" data-a="do:${a}" data-t="${a}" ${ok ? '' : 'aria-disabled="true"'}><kbd>${KEYS[a][0]}</kbd>${ic(a, 'ic')}<span class="an">${a === 'ult' ? 'Рёв толпы' : A.name}${n ? ` ×${n}` : ''}</span><span class="af"><span class="${A.mp ? 'mana' : 'stam'}">${A.mp || cost ? ic(A.mp ? 'mp' : 'st') + (A.mp || cost) : '<small>даром</small>'}</span>${h ? `<b class="${h >= 75 ? 'hi' : h >= 50 ? 'mid' : 'lo'}">${h}%</b>` : ''}</span></button>`;
     };
-    el.innerHTML = `<div class="tip" id="tip">${tipDefault()}</div><div class="acts ${V.busy ? 'wait' : ''}">${list.map(one).join('')}${f.spells.length ? `<div class="spells n${f.spells.length}">${f.spells.map(one).join('')}</div>` : ''}<button class="act quit" data-a="quit" data-t="quit"><kbd>Esc</kbd>${ic('yield', 'ic')}<span class="an">Сдаться</span></button>${TOUCH ? '<button class="act help" data-a="help"><span class="ic">?</span><span class="an">Что это</span></button>' : ''}</div>`; help = false;
+    el.innerHTML = `<div class="tip" id="tip">${tipDefault()}</div><div class="acts ${V.busy ? 'wait' : ''} ${T ? 'tut' : ''}">${T ? lessonBox(T) + T.allow.map(one).join('') : list.map(one).join('')}${f.spells.length && !T ? `<div class="spells n${f.spells.length}">${f.spells.map(one).join('')}</div>` : ''}<button class="act quit" data-a="quit" data-t="quit"><kbd>Esc</kbd>${ic('yield', 'ic')}<span class="an">Сдаться</span></button>${TOUCH && !T ? '<button class="act help" data-a="help"><span class="ic">?</span><span class="an">Что это</span></button>' : ''}</div>`; help = false;
     if (TOUCH) { const n = Math.max(5, Math.ceil((V.list.length + 2) / 2)), p = el.querySelector('.acts'); p.style.setProperty('--n', n); p.classList.toggle('many', n > 7); }
     el.querySelectorAll('[data-t]').forEach((x) => { const a = x.dataset.t, t = a === 'quit' ? 'Поднять палец и просить пощады. Считается поражением.' : (b.can(0, a) ? '' : why(a) + '. ') + (DESC[a] || G.SPELLS[a][3] + (a === 'heal' ? '' : '. Два раза подряд вдвое слабее')); x.tip = t; x.onpointerenter = x.onfocus = () => $('#tip') && ($('#tip').textContent = t); x.onpointerleave = x.onblur = () => $('#tip') && V && ($('#tip').textContent = tipDefault()); });
   }
@@ -629,7 +652,7 @@
     v.say = { w: 0, text: G.pick(ST.quit), t: 1e9 }; G.sfx('lose'); setTimeout(() => { if (V === v) { v.say = null; finish(v, true); } }, 1700 / speed);
   };
   function tipDefault() {
-    const b = V.b, i = b.intent;
+    const b = V.b, i = b.intent; if (V.tut !== null) return '';
     if (b.f[1].fx.stun) return 'Враг оглушён и пропустит ход. Бейте!';
     if (b.f[1].guard) return 'Враг в стойке: пинок сломает её и оглушит';
     if (b.zones && b.zones.includes(b.f[0].pos)) return 'Уходите с отмеченных клеток!';
@@ -637,7 +660,7 @@
     if (i === 'power' && b.dist() <= b.range(1, i)) return 'Враг замахивается! Встаньте в стойку или отойдите';
     return 'Над врагом видно, что он задумал. Повторять одно и то же скучно для толпы.';
   }
-  on.do = (a) => { if (!V || V.busy || V.dead || V.paused) return; if (!V.b.can(0, a)) { G.sfx('deny'); return toast(why(a)); } V.busy = true; const p = $('.acts'); if (p) p.classList.add('wait'); const t = $('#tip'); if (t) t.textContent = ''; V.choose(a); };
+  on.do = (a) => { if (!V || V.busy || V.dead || V.paused || (V.tut !== null && !V.list.includes(a))) return; if (!V.b.can(0, a)) { G.sfx('deny'); return toast(why(a)); } V.busy = true; const p = $('.acts'); if (p) p.classList.add('wait'); const t = $('#tip'); if (t) t.textContent = ''; if (V.tut !== null && V.goal && V.goal.includes(a) && V.tut > 0 && ++V.tut === LESSONS) { tutOff(); toast('Обучение пройдено! Теперь доступны все действия'); } V.choose(a); };
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'INPUT') return;
     const ok = e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter', esc = e.code === 'Escape';
@@ -647,6 +670,7 @@
     else if (screen === 'versus') { if (ok || esc) hit(on.go); }
     else if (screen === 'battle' && V) {
       if (esc) return hit(V.paused ? on.stay : on.quit); if (e.code === 'KeyX') return hit(on.speed);
+      if (ok && V.tut === 2) return hit(on.lesson);
       const code = e.code.replace('Numpad', 'Digit'), a = !V.busy && !V.paused && V.list && V.list.find((k) => KEYS[k][1] === code); if (a) hit(() => { G.sfx('tap'); on.do(a); });
     } else if (esc && screen === 'create') { if ($('#ask')) hit(on.stay); } else if (esc && ['hero', 'shop', 'board', 'recap'].includes(screen)) hit($('#ask') ? on.stay : on.town);
   });
@@ -716,7 +740,7 @@
   // ---------- Итоги ----------
   let after;
   function finish(v, quit) {
-    G.music(null); delete hero.board; hero.potions = v.b.f[0].potions; $('#acts').innerHTML = ''; const Q = v.enemy.champ && ST.cities[v.ci], quote = (t) => (t ? `<p class="quote">«${t}»<small>${v.enemy.name}</small></p>` : '');
+    G.music(null); delete hero.board; delete hero.tut; hero.potions = v.b.f[0].potions; $('#acts').innerHTML = ''; const Q = v.enemy.champ && ST.cities[v.ci], quote = (t) => (t ? `<p class="quote">«${t}»<small>${v.enemy.name}</small></p>` : '');
     if (v.b.over === 'win') {
       G.sfx('win'); const a = G.rewards(hero, v.enemy, v.b.crowd, true), b = G.rewards(hero, v.enemy, v.b.crowd, false); after = { v, r: [a, b] };
       const card = (i, n, icon, t, r) => `<button class="card verdict v${i}" data-a="mercy:${i}"><div class="relic">${ic(icon)}</div><h3>${n}</h3>${t}<br><span class="pr">${gold(r.gold)} ${exp(r.xp)}</span></button>`;
@@ -832,6 +856,7 @@
     };
     if (v.say) { v.say.t -= dt; bubble(v.act[v.say.w].x, 222, v.say.text); if (v.say.t <= 0) v.say = null; }
     else if (!v.busy && !v.b.over) { const b = v.b, i = b.intent, hide = b.has(1, 'sly'), st = b.f[1].fx.stun, d = b.dist() <= b.range(1, i); bubble(v.act[1].x, 222, st ? 'Оглушён' : hide ? 'Что-то задумал' : `${G.ACTIONS[i].name}${i === 'power' && d ? '!' : ''}`, st ? 'stun' : hide ? 'eye' : i, true, !st && !hide && i === 'power' && d); }
+    if (v.tut === 2 && !v.busy) { const x = v.act[1].x, y = 186 + Math.sin(time / 170) * 5; c.beginPath(); c.moveTo(x, y); c.lineTo(x - 17, y - 24); c.lineTo(x - 7, y - 24); c.lineTo(x - 7, y - 48); c.lineTo(x + 7, y - 48); c.lineTo(x + 7, y - 24); c.lineTo(x + 17, y - 24); c.closePath(); c.lineWidth = 7; c.strokeStyle = '#1a0d14'; c.stroke(); c.fillStyle = '#ffcf5a'; c.fill(); } // учебный бой: стрелка на намерение врага
     if (v.banner) { const k = v.banner; k.a -= dt / 1500; c.globalAlpha = Math.max(0, Math.min(1, k.a * 2.5)); c.font = `bold ${k.sm ? 30 : k.t.length > 16 ? 54 : 74}px ${DISP}`; c.strokeStyle = '#1a0d14'; c.lineWidth = k.sm ? 8 : 14; const by = k.sm ? 146 : 230; c.strokeText(k.t, 640, by); c.fillStyle = '#ffcf5a'; c.fillText(k.t, 640, by); c.globalAlpha = 1; if (k.a <= 0) v.banner = null; }
   }
   // Фоны сцен запекаются один раз: в кадре только drawImage
