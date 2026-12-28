@@ -143,7 +143,7 @@
     const a = b.dataset.a, n = a.split(':')[0];
     if (touched && b.classList.contains('act') && b.tip && (help || performance.now() - downAt > 450)) { help = false; $('.acts').classList.remove('ask'); $('#tip').textContent = b.tip; return true; }
     if (!PAID.includes(n) || b.closest('#buybar')) return false;
-    sel = b; ui.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); if (b.wear) b.wear(); G.sfx('click'); $('#buybar').innerHTML = offer(b, true);
+    sel = b; ui.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); if (b.wear) b.wear(); G.sfx('click'); fillBar(offer(b, true));
     if (keys) { const x = $('#buybar .btn:not(:disabled)'); if (x) x.focus({ preventScroll: true }); } // с клавиатуры: Enter выбирает, второй Enter покупает
     return true;
   }
@@ -179,6 +179,7 @@
     return row(txt('b'), info, own ? pr.textContent : lock ? (pr ? (TOUCH ? '' : 'Закрыто: ') + pr.textContent.toLowerCase() : 'Закрыто') : pr.querySelector('.num') ? 'Купить ' + pr.innerHTML : pr.textContent, own || lock, n === 'buyS' ? '' : own ? '<em class="df same">Сейчас на вас</em>' : df || '<em class="df same">= Как сейчас</em>');
   }
   const barHint = () => `<p class="idle">${shopKind === 'magic' ? 'Нажмите на товар, чтобы выбрать его. Купить можно будет кнопкой здесь.' : `Сейчас у вас урон <b>${G.hitDmg(hero).join('–')}</b>, броня <b>${G.derive(Object.assign({}, hero)).maxAr}</b>. ${TOUCH ? 'Нажмите' : 'Наведите курсор'} на вещь, и здесь появится сравнение.`}</p>`;
+  const fillBar = (html) => { const x = $('#buybar'); if (x.was !== html) x.innerHTML = x.was = html; }; // то же самое не перерисовываем: иначе кнопка «Купить» пропадёт прямо под нажатием
   const buybar = () => { sel = null; return `<div class="buybar" id="buybar">${barHint()}</div>`; };
   // Во весь экран и набок. Где браузер так не умеет (iPhone) или поворот запрещён, поворачиваем саму сцену
   async function wide() {
@@ -494,8 +495,8 @@
     ui.querySelectorAll('.panel [data-a]').forEach((e) => { // примерка и сравнение при наведении; уводим курсор: снова видна выбранная вещь
       const n = e.dataset.a.split(':')[0]; if (!PAID.includes(n)) return; const pv = e.dataset.pv && e.dataset.pv.split('|'), slot = pv && (pv[0] === 'a' ? pv[1] : pv[0] === 't' ? G.TROPHIES[pv[1]].slot : 'weapon');
       if (pv) e.wear = () => preview && (preview.f = dress(bought(e.dataset.a), slot));
-      e.onpointerenter = (x) => { if (x.pointerType !== 'mouse') return; if (e.wear) e.wear(); $('#buybar').innerHTML = offer(e, sel === e); };
-      e.onpointerleave = (x) => { if (x.pointerType !== 'mouse' || !preview || !$('#buybar')) return; preview.f = base; if (sel && sel.wear) sel.wear(); $('#buybar').innerHTML = sel ? offer(sel, true) : barHint(); };
+      e.onpointerenter = (x) => { if (x.pointerType !== 'mouse') return; if (e.wear) e.wear(); fillBar(offer(e, sel === e)); };
+      e.onpointerleave = (x) => { if (x.pointerType !== 'mouse' || !preview || !$('#buybar')) return; preview.f = base; if (sel && sel.wear) sel.wear(); fillBar(sel ? offer(sel, true) : barHint()); };
     });
   }
   const partOk = (s, slot) => { const n = G.partNeed(hero, s, slot); if (n) toast(n.lvl ? 'Нужен уровень ' + n.lvl : 'Привезут в город: ' + G.CITIES[n.city].name); return !n; };
