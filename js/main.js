@@ -343,11 +343,24 @@
   on.hero = () => { statSel = G.skillKeys(hero.weapon)[0]; draft = { stats: Object.assign({}, hero.stats), points: hero.points }; heroScreen(); };
   function heroScreen() {
     const t = G.derive(Object.assign({}, hero, { stats: draft.stats })), [a, b] = G.hitDmg(t), spent = Object.values(draft.stats).some((v) => v > 1);
-    preview = { f: t, x: 230, y: 610, s: 1.6 };
+    const few = hero.relics.length <= 2; preview = { f: t, x: 230, y: 610, s: 1.6 };
     show('hero', topbar(true) + setBadges() + `<div class="panel" style="left:450px;top:74px;width:800px;height:630px"><div class="row between"><h2>Лудус</h2><h3>Свободных очков: ${draft.points}</h3>${btn('respec', `Сбросить очки · ${gold(price(G.respecPrice(hero)))}`, 'sm alt', !spent)}</div>${statRows(t, hero.stats, draft.points)}
       <div class="facts">${[['hp', 'Здоровье', t.maxHp], ['ar', 'Броня', t.maxAr], ['st', 'Силы', t.maxSt], ['mp', 'Мана', t.maxMp], ['normal', 'Урон', `${a}–${b}`], ['crown', 'Победы', hero.totalWins], ['poison', 'Поражения', hero.losses]].map(([i, n, v]) => `<span>${ic(i, i)}<b>${v}</b><small>${n}</small></span>`).join('')}</div>
-      <h3>Реликвии</h3><div class="relics">${hero.relics.map((r) => `<span title="${G.RELICS[r][0]}: ${G.RELICS[r][2]}">${ic(r)}<span><b>${G.RELICS[r][0]}</b><small>${G.RELICS[r][2]}</small></span></span>`).join('') || '<span class="muted">Пока пусто. Реликвию даёт победа над чемпионом.</span>'}</div></div>`);
+      <div class="gear">${['weapon'].concat(Object.keys(G.SLOTS)).map((k) => gearTile(k, a, b)).join('')}</div>
+      <div class="relics ${few ? '' : 'many'}"><h3>Реликвии</h3>${hero.relics.map((r) => (few ? `<span>${ic(r)}<span><b>${G.RELICS[r][0]}</b><small>${G.RELICS[r][2]}</small></span></span>` : `<span ${noted(G.RELICS[r][2])}>${ic(r)}<b${tight(G.RELICS[r][0], 15, 11.6)}>${G.RELICS[r][0]}</b></span>`)).join('') || '<span class="muted">Пока пусто. Реликвию даёт победа над чемпионом.</span>'}</div></div>`);
+    ui.querySelectorAll('[data-g]').forEach((e) => { const k = e.dataset.g, w = hero.weapon, id = hero.worn[k]; k === 'weapon' ? G.iconWeapon(e, w) : G.iconArmor(e, k, G.TROPHIES[id] || G.garb(id) || G.wearOf(id) ? id : hero.armor[k], k === 'shield' ? 0.42 : 0.5); });
   }
+  // Надетая вещь: имя с заточкой, числа, особое свойство. Нажатие ведёт на её полку
+  function gearTile(k, a, b) {
+    const w = hero.weapon, id = hero.worn[k], T = G.TROPHIES[k === 'weapon' ? w.tr : id], g = G.garb(id), x = G.wearOf(id), t = hero.armor[k], back = k === 'shield' && G.isBig(w), A = G.ARMS[w.v];
+    const [name, info, prop] = k === 'weapon' ? [G.weaponName(w), `Урон ${a}–${b}${w.el ? `, чары «${G.ELEMENTS[w.el][0]}»` : ''}`, T ? T.note : A && !w.tr ? A.note : G.WEAPONS[w.type].perk]
+      : !t ? [G.SLOTS[k][0] + ': пусто', 'Загляните к броннику', ''] : [T ? T.name : g ? G.SETS[g.s].items[k] : x ? x.name : G.SLOTS[k][2][t], back ? 'За спиной: в руках двуручное' : `Броня ${g ? G.garbVal(k, g.s, g.t) : G.armorVal(k, t)}`, T ? T.note : g ? G.SETS[g.s].note : x ? x.note : ''];
+    return `<button class="gearb ${t || k === 'weapon' ? '' : 'none'}" data-a="gear:${k}" title="Открыть в лавке"><canvas width="52" height="44" data-g="${k}"></canvas><span><b${tight(name, 22, 13)}>${name}</b><small>${info}</small>${prop ? `<small${tight(prop, 27, 11.3)}>${prop}</small>` : ''}</span></button>`;
+  }
+  on.gear = (k) => {
+    if (draft) { hero.stats = draft.stats; hero.points = draft.points; draft = null; save(); } const w = hero.weapon, id = hero.worn[k], W = k === 'weapon', S = W ? !w.tr && (G.ARMS[w.v] || {}).set : (G.garb(id) || {}).s, far = S && G.SETS[S].far;
+    if (far) setId = S; shopKind = W ? 'weapon' : 'armor'; openTab((W ? w.tr : G.TROPHIES[id]) ? 'tr' : far ? 'set' : W ? w.type : k); shop();
+  };
 
   // Сброс очков: за монеты и только после вопроса, черновик распределения тоже возвращается
   on.respec = () => {
