@@ -164,8 +164,8 @@
   // Чего не видно в числах: двуручное, пропавшие заточка и чары, другая манера боя
   function changes(a) {
     const n = a.split(':')[0], w = hero.weapon, x = bought(a).weapon; if (n === 'up' || n === 'ench' || w === x) return n === 'buyA' && a.split(':')[1] === 'shield' && G.isBig(w) ? ['В руках двуручное: щит не действует'] : [];
-    const el = w.el !== x.el && [w.el && `Чары «${G.ELEMENTS[w.el][0]}» ${w.tr ? 'останутся на старом оружии' : 'пропадут'}`, x.el && `Чары «${G.ELEMENTS[x.el][0]}»`];
-    return [G.isBig(x) && !G.isBig(w) && (hero.armor.shield ? 'Двуручное: щит не действует' : 'Двуручное, без щита'), !G.isBig(x) && G.isBig(w) && hero.armor.shield && 'Щит снова действует', w.up && !w.tr && `Заточка +${w.up} пропадёт`].concat(el, x.type !== w.type && (x.type === 'mace' || x.type === 'spear') && G.WEAPONS[x.type].perk).filter(Boolean);
+    const old = w.tr ? [] : [w.up && `заточка +${w.up}`, w.el && `чары «${G.ELEMENTS[w.el][0]}»`].filter(Boolean), lost = old.length && `Пропад${w.el ? 'ут' : 'ёт'} ${old.join(' и ')}`; // у трофея они остаются (keep)
+    return [G.isBig(x) && !G.isBig(w) && (hero.armor.shield ? 'Двуручное: щит не действует' : 'Двуручное, без щита'), !G.isBig(x) && G.isBig(w) && hero.armor.shield && 'Щит снова действует', lost, x.el && `Чары «${G.ELEMENTS[x.el][0]}»`].concat(x.type !== w.type && (x.type === 'mace' || x.type === 'spear') && G.WEAPONS[x.type].perk).filter(Boolean);
   }
   // Полоса покупки собирается из самой карточки: там уже есть имя, свойства, порог и цена
   function offer(b, picked) {
@@ -174,9 +174,9 @@
     if (n === 'up') return row('Заточка оружия', [G.weaponName(hero.weapon)], 'Заточить ' + q('.num').outerHTML, false, diffs(a));
     if (n === 'ench') return row('Чары: ' + G.ELEMENTS[k][0], [G.ELEMENTS[k][2], hero.weapon.el ? `Прежние чары «${G.ELEMENTS[hero.weapon.el][0]}» пропадут` : ''], 'Купить ' + q('.num').outerHTML);
     if (n === 'buyP') return row('Лечебное зелье', ['Возвращает 40% здоровья', `У вас ${hero.potions} из 3`], 'Купить ' + pr.innerHTML);
-    const own = b.classList.contains('own'), lock = b.classList.contains('lock'), set = q('.set'), stat = [...(q('.ln') || b).childNodes].filter((x) => x.nodeType === 3).map((x) => x.data.trim()).join(' ');
-    const info = n === 'buyS' ? [G.SPELLS[k][3], 'Мана: ' + G.SPELLS[k][1]] : [stat, txt('.fxn'), lock && (txt('.req') || txt('.beat')), ...(own ? [] : changes(a)), set && set.title];
-    return row(txt('b'), info, own ? pr.textContent : lock ? (pr ? 'Закрыто: ' + pr.textContent.toLowerCase() : 'Закрыто') : pr.querySelector('.num') ? 'Купить ' + pr.innerHTML : pr.textContent, own || lock, n === 'buyS' ? '' : own ? '<em class="df same">Сейчас на вас</em>' : diffs(a) || '<em class="df same">= Как сейчас</em>');
+    const own = b.classList.contains('own'), lock = b.classList.contains('lock'), set = q('.set'), df = n === 'buyS' || own ? '' : diffs(a), many = df.split('<em').length - 1 /* на телефоне длинный список разницы заменяет строку свойств */, stat = [...(q('.ln') || b).childNodes].filter((x) => x.nodeType === 3).map((x) => x.data.trim()).join(' ');
+    const info = n === 'buyS' ? [G.SPELLS[k][3], 'Мана: ' + G.SPELLS[k][1]] : [...(TOUCH && many > 4 ? [] : [stat, txt('.fxn')]), lock && (txt('.req') || txt('.beat')), ...(own ? [] : changes(a)), set && set.title];
+    return row(txt('b'), info, own ? pr.textContent : lock ? (pr ? (TOUCH ? '' : 'Закрыто: ') + pr.textContent.toLowerCase() : 'Закрыто') : pr.querySelector('.num') ? 'Купить ' + pr.innerHTML : pr.textContent, own || lock, n === 'buyS' ? '' : own ? '<em class="df same">Сейчас на вас</em>' : df || '<em class="df same">= Как сейчас</em>');
   }
   const barHint = () => `<p class="idle">${shopKind === 'magic' ? 'Нажмите на товар, чтобы выбрать его. Купить можно будет кнопкой здесь.' : `Сейчас у вас урон <b>${G.hitDmg(hero).join('–')}</b>, броня <b>${G.derive(Object.assign({}, hero)).maxAr}</b>. ${TOUCH ? 'Нажмите' : 'Наведите курсор'} на вещь, и здесь появится сравнение.`}</p>`;
   const buybar = () => { sel = null; return `<div class="buybar" id="buybar">${barHint()}</div>`; };
