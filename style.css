@@ -248,3 +248,7 @@ i.hp { background: linear-gradient(#ff6a5a, #c01d2e 35%, #6f0a1c); } i.ar { back
 .touch .gear { grid-template-columns: 1fr 1fr; gap: 8px; } .touch .gearb { min-height: 76px; padding: 4px 10px 6px 6px; } .touch .gearb b { font-size: 20px !important; } .touch .gearb small { font-size: 19px !important; white-space: normal; } .touch .relics > h3 { grid-column: 1 / -1; font-size: 24px; } .touch .relics.many { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .touch .relics.many > span { min-height: 48px; } .touch .relics.many b { font-size: 19px !important; }
 #stage:not(.touch)[data-screen=hero] .statrow { height: 37px; } #stage:not(.touch)[data-screen=hero] .facts { margin: 7px 0 7px; } #stage:not(.touch)[data-screen=hero] .facts > span { padding: 3px 8px; } #stage:not(.touch) .relics { margin-top: 0; }
 .touch .buybar { padding: 3px 22px; } .touch .buybar p { line-height: 1.15; } .touch .buybar .btn { min-width: 210px; }
+/* Карточка характеристики одной высоты: кнопки под ней не прыгают, когда выбираешь другую */
+#stage:not(.touch) .statcard { min-height: 296px; } #stage:not(.touch) .statcard .fact { padding: 0; } #stage:not(.touch) .statcard .arml { margin-bottom: 2px; }
+.facts .two { grid-column: span 2; } #stage:not(.touch)[data-screen=hero] .statcard { min-height: 276px; padding: 4px 11px 4px; } #stage:not(.touch)[data-screen=hero] .statcard p { margin-bottom: 2px; } #stage:not(.touch)[data-screen=hero] .statcard .arml { margin-bottom: 0; }
+#stage:not(.touch) .card.lock .ln { font-size: 14px; letter-spacing: -.3px; }

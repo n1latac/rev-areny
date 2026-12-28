@@ -6,11 +6,21 @@
   const chance = (p) => Math.random() * 100 < p;
   Object.assign(G, { clamp, rnd, pick, chance });
 
+  G.HIT = 1.12; // общая сила оружия у героя и врагов: крепкая броня не должна затягивать бои
   G.weaponDmg = (w) => {
-    const avg = (9 + 3.3 * w.tier) * G.WEAPONS[w.type].dmg * (1 + 0.07 * (w.up || 0));
+    const avg = G.HIT * (9 + 3.3 * w.tier) * G.WEAPONS[w.type].dmg * (1 + 0.07 * (w.up || 0));
     return [Math.round(avg * 0.8), Math.round(avg * 1.2)];
   };
-  G.armorVal = (slot, t) => (t ? Math.round(G.SLOTS[slot][1] * (0.1 + 0.9 * t)) : 0);
+  // Броня вещи. Полный комплект своей ступени держит примерно столько же урона, сколько здоровье героя
+  G.armorVal = (slot, t) => (t ? Math.round(G.SLOTS[slot][1] * (2.2 * t - 0.2)) : 0);
+  G.ARMOR_SHARE = 0.7; // такую долю каждого удара принимает броня, пока её не собьют; с «Железной кожей» 0.9 и сама броня крепче
+  // У героя броню вещей усиливают защита и сила: он умеет её носить. У врагов числа брони только от вещей
+  G.wearMul = (s) => 1 + s.def * 0.015 + s.str * 0.01;
+  const skin = (f) => (f.relics || []).includes('iron');
+  G.shareOf = (f) => (skin(f) ? 0.9 : G.ARMOR_SHARE);
+  G.arOn = (h, ar) => Math.round(ar * G.wearMul(h.stats) * (skin(h) ? 1.2 : 1)); // сколько эта броня даёт именно этому герою
+  // Сколько обычных ударов равного врага принимает на себя вся броня героя: одно понятное число для лавки и лудуса
+  G.armorHits = (h) => { const r = spread(h.level, BUILDS[4]), [a, b] = G.weaponDmg({ type: 'sword', tier: Math.max(0, G.topTier(h.level) - 1) }), hit = (a + b) / 2 * (1 + 0.06 * r.str) * (1 - G.soakOf(h.stats)); return Math.round(10 * G.derive(Object.assign({}, h)).maxAr / hit / G.shareOf(h)) / 10; };
   // Уровень, с которого продают броню ступени 0–7: примерно по новой ступени на город. У оружия свои пороги ниже
   G.REQ = [1, 1, 5, 8, 12, 15, 19, 23];
   G.reqLevel = (t) => G.REQ[t];
@@ -21,8 +31,10 @@
   G.skillKeys = (w) => (w.v && !w.tr && G.ARMS[w.v] && G.ARMS[w.v].by) || G.CLASS_STATS[w.type || w];
   G.skill = (s, w) => { const k = G.skillKeys(w); return k.reduce((a, x) => a + s[x], 0) / k.length; }; // у топоров среднее, половинки не округляются
   G.canWield = (h, type, t, v) => t <= 1 || G.skill(h.stats, { type, v }) >= G.NEED[t];
-  // Прибавка к урону: у героя от характеристики класса (или от половины лучшей боевой, чтобы чужое оружие не было бесполезным), у врагов от силы
-  G.power = (f) => { const s = f.stats; return 1 + 0.06 * (foe(f) ? s.str : Math.max(G.skill(s, f.weapon), Math.max(s.str, s.agi, s.atk) / 2)); };
+  // Прибавка к урону. Сила: +2% за очко с любым оружием, а классу, которому она служит, больше (булавам 6%, топорам 3%).
+  // У героя основное даёт характеристика класса (или половина лучшей боевой, чтобы чужое оружие не было бесполезным), у врагов сила
+  G.strAny = (s) => s.str * 0.02;
+  G.power = (f) => { const s = f.stats; if (foe(f)) return 1 + 0.06 * s.str; const k = G.skillKeys(f.weapon); return 1 + 0.06 * Math.max(G.skill(s, f.weapon), Math.max(s.str, s.agi, s.atk) / 2) + (k.includes('str') ? 0 : G.strAny(s)); };
   // Большое оружие (big в G.ARMS) занимает обе руки: щит надет и считается в наборе, но не защищает и в бою не виден
   G.BIG = { dmg: 0.22, cost: 1.2 };
   G.isBig = (w) => !!(w && !w.tr && G.ARMS[w.v] && G.ARMS[w.v].big);
@@ -48,14 +60,19 @@
   G.discount = (h) => 1 - Math.min(0.25, h.stats.cha * 0.01);
   // Что дают характеристики в бою. Этими же формулами лудус объясняет их игроку (G.statFacts), поэтому числа не расходятся
   G.hitRaw = (A, D, a = 'normal') => { const x = A.atk, y = (D.def + D.agi) / 2; return G.ACTIONS[a].base + 40 * (x - y) / (x + y + 6); };
-  G.critOf = (s) => Math.min(20, s.atk * 0.5);
+  G.dodgeOf = (s) => s.agi / (s.agi + 200); // ловкий герой уходит от части ударов, даже самых метких. У врагов этого нет
+  G.critOf = (s) => 40 * s.atk / (s.atk + 40);
   G.soakOf = (s) => s.def / (s.def + 70);
-  G.cheerOf = (s) => Math.min(0.8, s.cha * 0.03);
+  G.cheerOf = (s) => Math.min(2, s.cha * 0.04);
+  G.fameOf = (s) => Math.min(60, 10 + s.cha); // с каким рёвом толпы герой начинает бой
+  G.potionOf = (s) => Math.min(1, 0.4 + s.mag * 0.01); // какую долю здоровья возвращает зелье
+  G.wardOf = (s) => s.mag / (s.mag + 50); // насколько магия ослабляет чары, огонь и яд
+  G.WARDED = ['fireball', 'ice', 'bolt', 'burn', 'poison'];
   G.tauntOf = (A, D) => clamp(55 + (A.cha - D.cha) * 4, 20, 95);
   G.STEP_AGI = 15; G.stepOf = (s) => 2 + (s.agi >= G.STEP_AGI ? 1 : 0);
   G.spellPow = (a, s) => ({ fireball: 5 + s.mag * 1.7, ice: 3 + s.mag * 0.9, bolt: 7 + s.mag * 2.1, heal: 14 + s.mag * 4 })[a];
   G.weaponPrice = (t, v) => Math.round((40 + 110 * t) * ((v && G.ARMS[v] && (G.SETS[G.ARMS[v].set] || {}).cost) || 1));
-  G.armorPrice = (slot, t) => Math.round((25 + 40 * t) * G.SLOTS[slot][1] / 6);
+  G.armorPrice = (slot, t) => Math.round((15 + 50 * t) * G.SLOTS[slot][1] / 6);
   // Особая броня G.WEAR: в hero.worn[слот] лежит «wear:ключ», в hero.armor[слот] её ступень. Дороже обычной, только если у неё одни плюсы
   G.wearOf = (id) => (typeof id === 'string' && id.startsWith('wear:') && (G.WEAR || {})[id.slice(5)]) || null;
   G.wearIds = (slot, tier) => Object.keys(G.WEAR || {}).filter((k) => G.WEAR[k].slot === slot && (tier == null || G.WEAR[k].tier === tier));
@@ -108,6 +125,7 @@
     f.maxHp = Math.round((40 + s.vit * 12 + f.level * 6) * (f.hpMul || 1) * (1 + x.hp));
     const big = G.isBig(f.weapon);
     f.maxAr = Object.keys(G.SLOTS).reduce((a, k) => { if (big && k === 'shield') return a; const g = !foe(f) && f.worn && G.garb(f.worn[k]); return a + (g ? G.garbVal(k, g.s, g.t) : G.armorVal(k, f.armor[k])); }, 0) + x.ar;
+    f.maxAr = foe(f) ? Math.round(f.maxAr * (skin(f) ? 1.2 : 1)) : G.arOn(f, Math.max(0, f.maxAr));
     f.maxSt = 70 + s.vit * 3 + f.level + x.st;
     f.maxMp = 14 + s.mag * 4 + x.mp;
     return f;
@@ -129,14 +147,16 @@
   // Характеристика в числах: v сейчас, d прибавка от следующего очка, max дальше не растёт. Точность и промахи считаются против равного врага со средними характеристиками
   const pc = (x) => Math.round(x * 1000) / 10, WITH = (h, k, n) => Object.assign({}, h, { stats: Object.assign({}, h.stats, { [k]: h.stats[k] + n }) });
   const dmgOf = (type) => (h) => pc(G.power({ stats: h.stats, weapon: { type } }) - 1), rival = (h) => spread(h.level, BUILDS[4]), spell = (a) => (h) => Math.round(G.spellPow(a, h.stats));
+  const missed = (h) => pc(1 - clamp(G.hitRaw(rival(h), h.stats) - G.fxOf(h).dodge, 10, 97) / 100 * (1 - G.dodgeOf(h.stats)));
+  // Порядок строк: сначала польза любому герою, потом урон своего оружия. Первая строка видна в списке характеристик и растёт с каждым очком
   const FACTS = {
-    str: [['Урон булав', '%', dmgOf('mace')], ['Урон топоров', '%', dmgOf('axe')]],
-    agi: [['Урон мечей', '%', dmgOf('sword')], ['Враг промахнётся', 'p', (h) => pc(1 - clamp(G.hitRaw(rival(h), h.stats) - G.fxOf(h).dodge, 10, 97) / 100)], ['Шаг, клеток', '', (h) => G.stepOf(h.stats), () => G.STEP_AGI]],
-    atk: [['Урон копий', '%', dmgOf('spear')], ['Вы попадёте', 'p', (h) => pc(clamp(G.hitRaw(h.stats, rival(h)) + G.fxOf(h).acc, 10, 97) / 100)], ['Шанс крита', '%', (h) => pc(G.critOf(h.stats) / 100)]],
-    def: [['Урон по вам', '-', (h) => pc(G.soakOf(h.stats))], ['Враг промахнётся', 'p', (h) => pc(1 - clamp(G.hitRaw(rival(h), h.stats) - G.fxOf(h).dodge, 10, 97) / 100)]],
+    str: [['Урон оружием', '%', (h) => pc(G.strAny(h.stats))], ['Броня вещей', '%', (h) => pc(h.stats.str * 0.01)], ['Урон булав', '%', dmgOf('mace')], ['Урон топоров', '%', dmgOf('axe')]],
+    agi: [['Враг промахнётся', 'p', missed], ['Шаг, клеток', '', (h) => G.stepOf(h.stats), () => G.STEP_AGI], ['Урон мечей', '%', dmgOf('sword')]],
+    atk: [['Вы попадёте', 'p', (h) => pc(clamp(G.hitRaw(h.stats, rival(h)) + G.fxOf(h).acc, 10, 97) / 100)], ['Шанс крита', '%', (h) => pc(G.critOf(h.stats) / 100)], ['Урон копий', '%', dmgOf('spear')]],
+    def: [['Урон по вам', '-', (h) => pc(G.soakOf(h.stats))], ['Броня вещей', '%', (h) => pc(h.stats.def * 0.015)], ['Враг промахнётся', 'p', missed]],
     vit: [['Здоровье', '', (h) => G.derive(h).maxHp], ['Запас сил', '', (h) => G.derive(h).maxSt], ['Урон топоров', '%', dmgOf('axe')]],
-    cha: [['Рёв толпы', '%', (h) => pc(G.cheerOf(h.stats))], ['Скидка в лавках', 'p', (h) => pc(1 - G.discount(h))], ['Насмешка удастся', 'p', (h) => G.tauntOf(h.stats, rival(h))]],
-    mag: [['Мана', '', (h) => G.derive(h).maxMp], ['Огненный шар', '', spell('fireball')], ['Исцеление', '', spell('heal')]],
+    cha: [['Рёв растёт быстрее', '%', (h) => pc(G.cheerOf(h.stats))], ['Рёв в начале боя', 'p', (h) => G.fameOf(h.stats)], ['Скидка в лавках', 'p', (h) => pc(1 - G.discount(h))], ['Насмешка удастся', 'p', (h) => G.tauntOf(h.stats, rival(h))]],
+    mag: [['Зелье лечит', 'p', (h) => pc(G.potionOf(h.stats))], ['Чары, огонь, яд по вам', '-', (h) => pc(G.wardOf(h.stats))], ['Мана', '', (h) => G.derive(h).maxMp], ['Огненный шар', '', spell('fireball')], ['Исцеление', '', spell('heal')]],
   };
   G.statFacts = (h, k) => FACTS[k].map(([name, unit, f, at]) => { const v = f(WITH(h, k, 0)), d = Math.round((f(WITH(h, k, 1)) - v) * 10) / 10; return { name, unit, v, d, at: at && h.stats[k] < at() - 1 ? at() : 0, max: f(WITH(h, k, 200)) === v }; });
   // Совет после поражения: оружие отстало от уровня, потому что характеристики растут в другую сторону
@@ -203,7 +223,7 @@
   };
   G.makeOffers = (hero) => { const l = Object.keys(G.SETS).filter((s) => G.SETS[s].far), o = [0, 1, 2].map((d) => G.makeEnemy(hero, d)); if (l.length && hero.city + (hero.champion ? 1 : 0) > 0 && chance(G.FAR_CHANCE)) o[2] = G.makeFar(hero, pick(l)); return o; };
   // Чемпионы сильнее своего номера на афише: характеристики как у бойца на столько уровней выше
-  G.CHAMP_BOOST = [0, 2, 8, 4, 0, 8];
+  G.CHAMP_BOOST = [0, 4, 10, 12, 3, 16];
   G.makeChampion = (i, endless) => {
     const c = G.CHAMPS[i], level = i * 4 + (i ? 4 : 3) + (endless || 0), t = clamp(i + 2, 1, 7);
     return G.derive({
@@ -257,7 +277,7 @@
       };
       this.f = [prep(hero, 2, 1), prep(enemy, 8, -1)];
       this.city = city; this.round = 1; this.zones = null; this.over = null; this.gift = false;
-      this.crowd = this.has(0, 'idol') ? 45 : 10;
+      this.crowd = Math.min(70, G.fameOf(this.f[0].stats) + (this.has(0, 'idol') ? 35 : 0));
       this.ev = [];
       this.intent = this.decide(1);
     }
@@ -287,7 +307,7 @@
     hit(w, a) {
       const A = this.f[w], D = this.f[1 - w];
       if (a === 'ult') return 100;
-      return Math.round(clamp(G.hitRaw(A.stats, D.stats, a) - (A.fx.weak ? 15 : 0) + A.tx.acc - D.tx.dodge, 10, 97));
+      return clamp(G.hitRaw(A.stats, D.stats, a) - (A.fx.weak ? 15 : 0) + A.tx.acc - D.tx.dodge, 10, 97) * (w ? 1 - G.dodgeOf(D.stats) : 1); // не округляем: каждое очко должно что-то менять
     }
     push(t, o) {
       const s = this.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: f.guard, fx: Object.keys(f.fx), left: G.fxLeft(f) }));
@@ -299,10 +319,11 @@
     }
     damage(w, amount, o = {}) {
       const f = this.f[w];
+      if (w === 0 && G.WARDED.includes(o.src)) amount *= 1 - G.wardOf(f.stats); // у врагов магия только для чар
       amount = Math.max(1, Math.round(amount));
       let toAr = 0;
       if (!o.pierce) {
-        const share = (this.has(w, 'iron') ? 0.9 : 0.7) * (1 - (o.pen || 0));
+        const share = G.shareOf(f) * (1 - (o.pen || 0));
         const want = amount * share * (o.crush ? 1.7 : 1);
         toAr = Math.min(f.ar, Math.round(want));
         amount = Math.max(0, Math.round(amount - toAr / (o.crush ? 1.7 : 1)));
@@ -432,7 +453,7 @@
         case 'jav': f.jav--; this.push('shoot', { w, kind: 'jav' }); this.strike(w, 'jav'); break;
         case 'guard': f.guard = true; this.push('guard', { w }); break;
         case 'rest': f.st = Math.min(f.maxSt, f.st + f.maxSt * 0.5); if (w === 0) this.cheer(-4); this.push('rest', { w }); break;
-        case 'potion': f.potions--; this.push('potion', { w }); this.heal(w, f.maxHp * 0.4); break;
+        case 'potion': f.potions--; this.push('potion', { w }); this.heal(w, f.maxHp * (w ? 0.4 : G.potionOf(f.stats))); break;
         case 'taunt': {
           this.push('taunt', { w, text: pick(G.TAUNTS) });
           if (w === 0) this.cheer(12);

@@ -13,13 +13,12 @@ const wield = (h, t, type) => G.canWield(h, type, t), START = !process.env.SWORD
 const PATCHES = {
   // Правки опора, чемпионы, копьё, чары и оружие по характеристикам вошли в игру с версии 1.3, здесь остались только невнедрённые
   'край': () => edit('knock', "if (this.city.edge && (", "if (this.city.edge && !(f.edgeCd > this.round) && (", "if (w === 1) this.cheer(18);", "f.edgeCd = this.round + 3; if (w === 1) this.cheer(18);"), // шипы ранят одного бойца не чаще раза в 3 хода
-  'чемпионы': () => { G.CHAMP_BOOST = (process.env.LV || '0,2,8,4,0,8').split(',').map(Number); }, // другие прибавки чемпионам: LV=0,2,8,4,0,8
+  'чемпионы': () => { G.CHAMP_BOOST = process.env.LV ? process.env.LV.split(',').map(Number) : G.CHAMP_BOOST; }, // другие прибавки чемпионам: LV=0,2,8,4,0,8 как в 1.5
   'уровни': () => { G.REQ = (process.env.REQ || '1,1,4,7,10,13,16,19').split(',').map(Number); }, // другие уровни открытия брони: REQ=1,1,4,7,10,13,16,19 как в 1.3
   'запасной': () => { const o = G.canWield; G.canWield = (h, type, t, v) => o(h, type, t, v) || h.level >= 4 + 3 * t; }, // как в 1.3: оружие открывал ещё и уровень
   'пороги': () => { G.NEED = [0, 0].concat(process.env.NEED.split(',').map(Number)); }, // NEED=6,10,15,20,25,31
   'опыт': () => { const o = G.makeEnemy; G.makeEnemy = (h, d) => { const e = o(h, d); if (d === 2) e.xp = Math.round(e.xp / 1.5 * 1.15); return e; }; },
   'статы': () => { edit('hit', '40 * (x - y)', '65 * (x - y)'); edit('cheer', 'Math.min(0.8, this.f[0].stats.cha * 0.03)', 'Math.min(1.5, this.f[0].stats.cha * 0.06)'); },
-  'кожа': () => { const o = G.derive; G.derive = (f) => { o(f); if (f.relics && f.relics.includes('iron')) f.maxAr = Math.round(f.maxAr * 1.2); return f; }; },
 };
 for (const p of (process.env.PATCH || '').split(',').filter(Boolean)) { if (!PATCHES[p]) throw Error('нет правки ' + p + ', есть: ' + Object.keys(PATCHES).join(', ')); PATCHES[p](); }
 

@@ -173,12 +173,15 @@
     const row = (t, info, label, dis, df = '') => `<div><b>${t}</b>${df && `<span class="dfs">${df}</span>`}<p>${info.filter(Boolean).join('. ')}</p></div>${picked || TOUCH ? btn(a, label, 'gold', dis) : '<span class="pickme">Нажмите на вещь, чтобы выбрать</span>'}`;
     if (n === 'up') return row('Заточка оружия', [G.weaponName(hero.weapon)], 'Заточить ' + q('.num').outerHTML, false, diffs(a));
     if (n === 'ench') return row('Чары: ' + G.ELEMENTS[k][0], [G.ELEMENTS[k][2], hero.weapon.el ? `Прежние чары «${G.ELEMENTS[hero.weapon.el][0]}» пропадут` : ''], 'Купить ' + q('.num').outerHTML);
-    if (n === 'buyP') return row('Лечебное зелье', ['Возвращает 40% здоровья', `У вас ${hero.potions} из 3`], 'Купить ' + pr.innerHTML);
+    if (n === 'buyP') return row('Лечебное зелье', [`Возвращает ${heals()} здоровья`, `У вас ${hero.potions} из 3`], 'Купить ' + pr.innerHTML);
     const own = b.classList.contains('own'), lock = b.classList.contains('lock'), set = q('.set'), df = n === 'buyS' || own ? '' : diffs(a), many = df.split('<em').length - 1 /* на телефоне длинный список разницы заменяет строку свойств */, stat = [...(q('.ln') || b).childNodes].filter((x) => x.nodeType === 3).map((x) => x.data.trim()).join(' ');
-    const info = n === 'buyS' ? [G.SPELLS[k][3], 'Мана: ' + G.SPELLS[k][1]] : [...(TOUCH && many > 4 ? [] : [stat, txt('.fxn')]), lock && (txt('.req') || txt('.beat')), ...(own ? [] : changes(a)), set && !(TOUCH && many > 5) && set.title];
+    const info = n === 'buyS' ? [G.SPELLS[k][3], 'Мана: ' + G.SPELLS[k][1]] : [(n === 'buyA' || (n === 'buyT' && G.TROPHIES[k].slot !== 'weapon')) && !own && holds(a), ...(TOUCH && many > 4 ? [] : [stat, txt('.fxn')]), lock && (txt('.req') || txt('.beat')), ...(own ? [] : changes(a)), set && !(TOUCH && many > 5) && set.title];
     return row(txt('b'), info, own ? pr.textContent : lock ? (pr ? (TOUCH ? '' : 'Закрыто: ') + pr.textContent.toLowerCase() : 'Закрыто') : pr.querySelector('.num') ? 'Купить ' + pr.innerHTML : pr.textContent, own || lock, n === 'buyS' ? '' : own ? '<em class="df same">Сейчас на вас</em>' : df || '<em class="df same">= Как сейчас</em>');
   }
-  const barHint = () => `<p class="idle">${shopKind === 'magic' ? 'Нажмите на товар, чтобы выбрать его. Купить можно будет кнопкой здесь.' : `Сейчас у вас урон <b>${G.hitDmg(hero).join('–')}</b>, броня <b>${G.derive(Object.assign({}, hero)).maxAr}</b>. ${TOUCH ? 'Нажмите' : 'Наведите курсор'} на вещь, и здесь появится сравнение.`}</p>`;
+  // Броня простыми словами: сколько обычных ударов равного врага она выдержит
+  const blows = (n) => `${num(n)} ${n % 1 ? 'удара' : n % 10 === 1 && n % 100 !== 11 ? 'удар' : n % 10 > 1 && n % 10 < 5 && (n % 100 < 11 || n % 100 > 14) ? 'удара' : 'ударов'}`, heals = () => Math.round(100 * G.potionOf(hero.stats)) + '%', takes = () => Math.round(100 * G.shareOf(hero)) + '%';
+  const holds = (a) => { const o = G.armorHits(hero), n = G.armorHits(bought(a)); return o === n ? `Вся броня держит ${blows(n)}` : `Вся броня выдержит ${blows(n)}, сейчас ${num(o)}`; };
+  const barHint = () => `<p class="idle">${shopKind === 'magic' ? 'Нажмите на товар, чтобы выбрать его. Купить можно будет кнопкой здесь.' : `Сейчас у вас урон <b>${G.hitDmg(hero).join('–')}</b>, броня <b>${G.derive(Object.assign({}, hero)).maxAr}</b>${shopKind === 'armor' ? `, она держит <b>${blows(G.armorHits(hero))}</b>. Броня принимает ${takes()} урона, пока её не собьют` : ''}. ${TOUCH ? 'Нажмите' : 'Наведите курсор'} на вещь, и здесь появится сравнение.`}</p>`;
   const fillBar = (html) => { const x = $('#buybar'); if (x.was !== html) x.innerHTML = x.was = html; }; // то же самое не перерисовываем: иначе кнопка «Купить» пропадёт прямо под нажатием
   const buybar = () => { sel = null; return `<div class="buybar" id="buybar">${barHint()}</div>`; };
   // Во весь экран и набок. Где браузер так не умеет (iPhone) или поворот запрещён, поворачиваем саму сцену
@@ -357,7 +360,7 @@
     const t = G.derive(Object.assign({}, hero, { stats: draft.stats })), [a, b] = G.hitDmg(t), spent = Object.values(draft.stats).some((v) => v > 1);
     const few = hero.relics.length <= 2; preview = { f: t, x: 230, y: 610, s: 1.6 };
     show('hero', topbar(true) + setBadges() + `<div class="panel" style="left:450px;top:74px;width:800px;height:630px"><div class="row between"><h2>Лудус</h2><h3>Свободных очков: ${draft.points}</h3>${btn('respec', `Сбросить очки · ${gold(price(G.respecPrice(hero)))}`, 'sm alt', !spent)}</div>${statRows(t, hero.stats, draft.points)}
-      <div class="facts">${[['hp', 'Здоровье', t.maxHp], ['ar', 'Броня', t.maxAr], ['st', 'Силы', t.maxSt], ['mp', 'Мана', t.maxMp], ['normal', 'Урон', `${a}–${b}`], ['crown', 'Победы', hero.totalWins], ['poison', 'Поражения', hero.losses]].map(([i, n, v]) => `<span>${ic(i, i)}<b>${v}</b><small>${n}</small></span>`).join('')}</div>
+      <div class="facts">${[['hp', 'Здоровье', t.maxHp], ['ar', t.maxAr ? `Броня держит ${blows(G.armorHits(t))}` : 'Броня', t.maxAr], ['st', 'Силы', t.maxSt], ['mp', 'Мана', t.maxMp], ['normal', 'Урон', `${a}–${b}`], ['crown', 'Победы', `${hero.totalWins}/${hero.totalWins + hero.losses}`]].map(([i, n, v]) => `<span${i === 'ar' ? ' class="two" ' + noted(`Броня принимает на себя ${takes()} каждого удара, пока её не собьют. Здесь видно, сколько обычных ударов равного врага она выдержит. К следующему бою она снова цела.`) : ''}>${ic(i, i)}<b>${v}</b><small>${n}</small></span>`).join('')}</div>
       <div class="gear">${['weapon'].concat(Object.keys(G.SLOTS)).map((k) => gearTile(k, a, b)).join('')}</div>
       <div class="relics ${few ? '' : 'many'}"><h3>Реликвии</h3>${hero.relics.map((r) => (few ? `<span>${ic(r)}<span><b>${G.RELICS[r][0]}</b><small>${G.RELICS[r][2]}</small></span></span>` : `<span ${noted(G.RELICS[r][2])}>${ic(r)}<b${tight(G.RELICS[r][0], 15, 11.6)}>${G.RELICS[r][0]}</b></span>`)).join('') || '<span class="muted">Пока пусто. Реликвию даёт победа над чемпионом.</span>'}</div></div>`);
     ui.querySelectorAll('[data-g]').forEach((e) => { const k = e.dataset.g, w = hero.weapon, id = hero.worn[k]; k === 'weapon' ? G.iconWeapon(e, w) : G.iconArmor(e, k, G.TROPHIES[id] || G.garb(id) || G.wearOf(id) ? id : hero.armor[k], k === 'shield' ? 0.42 : 0.5); });
@@ -366,7 +369,7 @@
   function gearTile(k, a, b) {
     const w = hero.weapon, id = hero.worn[k], T = G.TROPHIES[k === 'weapon' ? w.tr : id], g = G.garb(id), x = G.wearOf(id), t = hero.armor[k], back = k === 'shield' && G.isBig(w), A = G.ARMS[w.v];
     const [name, info, prop] = k === 'weapon' ? [G.weaponName(w), `Урон ${a}–${b}${w.el ? `, чары «${G.ELEMENTS[w.el][0]}»` : ''}`, T ? T.note : A && !w.tr ? A.note : G.WEAPONS[w.type].perk]
-      : !t ? [G.SLOTS[k][0] + ': пусто', 'Загляните к броннику', ''] : [T ? T.name : g ? G.SETS[g.s].items[k] : x ? x.name : G.SLOTS[k][2][t], back ? 'За спиной: в руках двуручное' : `Броня ${g ? G.garbVal(k, g.s, g.t) : G.armorVal(k, t)}`, T ? T.note : g ? G.SETS[g.s].note : x ? x.note : ''];
+      : !t ? [G.SLOTS[k][0] + ': пусто', 'Загляните к броннику', ''] : [T ? T.name : g ? G.SETS[g.s].items[k] : x ? x.name : G.SLOTS[k][2][t], back ? 'За спиной: в руках двуручное' : `Броня ${G.arOn(draft ? { stats: draft.stats, relics: hero.relics } : hero, g ? G.garbVal(k, g.s, g.t) : G.armorVal(k, t))}`, T ? T.note : g ? G.SETS[g.s].note : x ? x.note : ''];
     return `<button class="gearb ${t || k === 'weapon' ? '' : 'none'}" data-a="gear:${k}" title="Открыть в лавке"><canvas width="52" height="44" data-g="${k}"></canvas><span><b${tight(name, 22, 13)}>${name}</b><small>${info}</small>${prop ? `<small${tight(prop, 27, 11.3)}>${prop}</small>` : ''}</span></button>`;
   }
   on.gear = (k) => {
@@ -408,7 +411,7 @@
   const tight = (t, max, px) => (t.length > max ? ` style="font-size:${px}px;letter-spacing:-.25px"` : ''), icoH = () => (tab === 'set' ? 62 : G.wearIds(tab).length ? 66 : 84);
   const plain = (id) => {
     const slot = tab, x = G.armorItem(slot, id), own = onBody(slot) === id, L = !own && G.reqLevel(x.t) > hero.level;
-    return `<button class="card arm ${own ? 'own' : L ? 'lock' : ''}" data-a="buyA:${slot}:${id}" data-pv="a|${slot}|${id}"><canvas width="150" height="${icoH()}" data-ic="a|${slot}|${id}"></canvas>${own ? '' : cmp(`buyA:${slot}:${id}`, 'ar')}<b${x.w ? tight(x.w.name, 19, 13.4) : ''}>${x.w ? x.w.name : G.SLOTS[slot][2][x.t]}</b>${x.w || icoH() < 80 ? `<small class="fxn"${x.w ? tight(x.w.note, 27, 11.2) : ''}>${x.w ? x.w.note : ''}</small>` : ''}<span class="ln">Броня ${x.ar}${own ? '<span class="pr">Надето</span>' : L ? locked('Уровень ' + G.reqLevel(x.t)) : coins(aCost(slot, id))}</span></button>`;
+    return `<button class="card arm ${own ? 'own' : L ? 'lock' : ''}" data-a="buyA:${slot}:${id}" data-pv="a|${slot}|${id}"><canvas width="150" height="${icoH()}" data-ic="a|${slot}|${id}"></canvas>${own ? '' : cmp(`buyA:${slot}:${id}`, 'ar')}<b${x.w ? tight(x.w.name, 19, 13.4) : ''}>${x.w ? x.w.name : G.SLOTS[slot][2][x.t]}</b>${x.w || icoH() < 80 ? `<small class="fxn"${x.w ? tight(x.w.note, 27, 11.2) : ''}>${x.w ? x.w.note : ''}</small>` : ''}<span class="ln">Броня ${G.arOn(hero, x.ar)}${own ? '<span class="pr">Надето</span>' : L ? locked('Уровень ' + G.reqLevel(x.t)) : coins(aCost(slot, id))}</span></button>`;
   };
   const pips = (n, all) => `<span class="pips">${Array.from({ length: all }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
   // ---------- Что даёт набор, простыми словами ----------
@@ -434,7 +437,7 @@
   }
   const garb = (s, slot) => {
     const S = G.SETS[s], t = G.garbTier(hero, s, slot), id = s + ':' + t, own = hero.worn[slot] === id, old = partOn(s, slot), need = own ? null : G.partNeed(hero, s, slot);
-    return `<button class="card arm garb ${own ? 'own' : need ? 'lock' : ''}" data-a="buyA:${slot}:${id}" data-pv="a|${slot}|${id}"><canvas width="150" height="${icoH()}" data-ic="a|${slot}|${id}"></canvas>${old && !own ? `<i class="mark">${need ? 'Надето' : 'Улучшить'}</i>` : ''}${own ? '' : cmp(`buyA:${slot}:${id}`, 'ar')}<b${tight(S.items[slot], 24, 13.6)}>${S.items[slot]}</b><small class="fxn">${S.note}</small><span class="ln${need && need.city ? ' mid' : ''}">${need && need.city ? '' : `Броня ${G.garbVal(slot, s, t)}`}${own ? '<span class="pr">Надето</span>' : need ? locked(needText(need)) : coins(aCost(slot, id))}</span>${setLine(s, slot)}</button>`;
+    return `<button class="card arm garb ${own ? 'own' : need ? 'lock' : ''}" data-a="buyA:${slot}:${id}" data-pv="a|${slot}|${id}"><canvas width="150" height="${icoH()}" data-ic="a|${slot}|${id}"></canvas>${old && !own ? `<i class="mark">${need ? 'Надето' : 'Улучшить'}</i>` : ''}${own ? '' : cmp(`buyA:${slot}:${id}`, 'ar')}<b${tight(S.items[slot], 24, 13.6)}>${S.items[slot]}</b><small class="fxn">${S.note}</small><span class="ln${need && need.city ? ' mid' : ''}">${need && need.city ? '' : `Броня ${G.arOn(hero, G.garbVal(slot, s, t))}`}${own ? '<span class="pr">Надето</span>' : need ? locked(needText(need)) : coins(aCost(slot, id))}</span>${setLine(s, slot)}</button>`;
   };
   // Карточка оружия: урон уже с характеристикой героя. Закрытому нужна строка порога и сколько не хватает
   const BIG_TXT = () => `Двуручное: щит не действует, урон +${Math.round(G.BIG.dmg * 100)}%, удары дороже на ${Math.round(G.BIG.cost * 100 - 100)}%`;
@@ -474,7 +477,7 @@
   function trophies(ids, w, h) {
     return ids.map((id) => {
       const t = G.TROPHIES[id], open = hero.trophies.includes(id), own = worn(id), W = t.slot === 'weapon', got = hero.bought.includes(id), L = !got && (W ? !G.canWield(hero, t.type, t.tier) : G.reqLevel(t.tier) > hero.level); // купленное не закрывается
-      const st = W ? 'Урон ' + G.hitDmg(Object.assign({}, hero, { weapon: TW(id) })).join('–') : `Броня ${G.armorVal(t.slot, t.tier)}`;
+      const st = W ? 'Урон ' + G.hitDmg(Object.assign({}, hero, { weapon: TW(id) })).join('–') : `Броня ${G.arOn(hero, G.armorVal(t.slot, t.tier))}`;
       const cost = own || got ? `<span class="pr">${own ? (W ? 'В руках' : 'Надето') : W ? 'Взять' : 'Надеть'}</span>` : L ? locked(W ? 'ещё ' + lack(hero.stats, t) : 'Уровень ' + G.reqLevel(t.tier)) : coins(trCost(id));
       const body = open ? (W ? `<b>${t.name}</b><br>${st}<br><small class="fxn">${t.note}</small><br>${L ? `<small class="req">${reqText(t, 1)}</small>` : ''}${cost}` : `<b>${t.name}</b><small class="fxn">${t.note}</small><span class="ln">${st}${cost}</span>`) : `<b>${t.name}</b><small class="fxn">${t.note}</small>${W ? `<span class="ln mid">${st}</span>` : ''}<span class="beat">${ic('lock')}Победите: ${G.trophyFoe(id)}</span>`;
       return `<button class="card trophy ${open && W ? '' : 'arm '}${!open ? 'lock hid' : own ? 'own' : L ? 'lock' : ''}" data-a="buyT:${id}" data-pv="t|${id}"><canvas width="${w}" height="${h}" data-ic="t|${id}"></canvas>${own ? '' : cmp('buyT:' + id, W ? 'dmg' : 'ar')}${body}</button>`;
@@ -499,7 +502,7 @@
       ${tab === 'set' ? setsPage() : `<div class="cards" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:${tab === 'tr' ? '7px;line-height:1.15' : '8px'}">${tab === 'tr' ? trophies(Object.keys(G.TROPHIES).filter((k) => G.TROPHIES[k].slot !== 'weapon'), 106, 72) : l.slice(pageNo * PAGE, (pageNo + 1) * PAGE).map(card).join('')}</div>`}`;
     } else {
       h = `<h2>Алхимик</h2><div class="cards" style="grid-template-columns:1fr 1fr;margin-top:8px">${Object.keys(G.SPELLS).map((k) => { const s = G.SPELLS[k], own = hero.spells.includes(k), L = s[4] > hero.level; return `<button class="card ${own ? 'own' : L ? 'lock' : ''}" data-a="buyS:${k}"><div class="relic el-${k}">${ic(k)}</div><b>${s[0]}</b><br>${s[3]}.<br><span class="num mana">${ic('mp')}${s[1]}</span> ${own ? '<span class="pr">Изучено</span>' : L ? locked('Уровень ' + s[4]) : coins(price(60 + s[4] * 45))}</button>`; }).join('')}
-      <button class="card" data-a="buyP"><div class="relic el-potion">${ic('potion')}</div><b>Лечебное зелье</b><br>Возвращает 40% здоровья. У вас: ${hero.potions} из 3<br><span class="pr">${gold(price(20 + hero.level * 6))}</span></button></div>`;
+      <button class="card" data-a="buyP"><div class="relic el-potion">${ic('potion')}</div><b>Лечебное зелье</b><br>Возвращает ${heals()} здоровья. У вас: ${hero.potions} из 3<br><span class="pr">${gold(price(20 + hero.level * 6))}</span></button></div>`;
     }
     show('shop', topbar(true) + `<div class="panel" style="left:410px;top:72px;width:850px;height:636px;padding:${shopKind === 'weapon' ? '4px 12px 0' : shopKind === 'armor' ? '4px 22px 0' : '14px 22px'}">${h}</div>` + buybar());
     ui.querySelectorAll('[data-ic]').forEach((e) => { const [k, a, b] = e.dataset.ic.split('|'), T = G.TROPHIES[a]; k === 't' ? (T.slot === 'weapon' ? G.iconWeapon(e, TW(a)) : G.iconArmor(e, T.slot, a, T.slot === 'shield' ? 0.59 : 0.7)) : k === 'w' ? G.iconWeapon(e, SW(a)) : G.iconArmor(e, a, G.garb(b) || G.wearOf(b) ? b : +b, (a === 'shield' ? 0.69 : 0.8) * (e.height < 80 ? 0.8 : 1)); });
@@ -538,7 +541,7 @@
   // Черты и реликвии врага: те же правила, что у реликвий героя (has в js/logic.js), но сказано про врага
   const TRAIT = {
     vamp: 'Лечится, когда бьёт: возвращает себе 12% урона, нанесённого оружием.', thorns: 'Бьёте вблизи и раните себя: 20% вашего урона возвращается вам. Дротики и чары безопасны.', rage: 'Когда у него меньше 35% здоровья, бьёт на 40% сильнее. Не давайте ему долго жить раненым.',
-    iron: 'Броня берёт на себя 90% урона вместо 70%. Сначала придётся сбить броню.', wind: 'Ходит и прыгает на клетку дальше обычного.', sly: 'Вы не увидите, что он собирается сделать. Чаще вставайте в стойку.', eye: 'Чаще бьёт критически: шанс выше на 12%.',
+    iron: 'Броня на 20% крепче и берёт на себя 90% урона, а не 70%. Сначала придётся её сбить.', wind: 'Ходит и прыгает на клетку дальше обычного.', sly: 'Вы не увидите, что он собирается сделать. Чаще вставайте в стойку.', eye: 'Чаще бьёт критически: шанс выше на 12%.',
     phoenix: 'Один раз за бой встаёт после гибели, и у него снова 35% здоровья.', mirror: 'В стойке отвечает ударом на любой ваш удар вблизи, а не только на мощный. Стойку ломает пинок.', boot: 'Его пинок отбрасывает на клетку дальше и бьёт вдвое сильнее.', lotus: 'Каждый ход получает на 6 маны больше и чаще колдует.', quiver: 'Носит на 3 дротика больше.',
   };
   let offers;
@@ -547,6 +550,7 @@
   function posters() {
     const b = hero.board, fine = (e) => e && e.look && e.stats && e.armor && G.WEAPONS[(e.weapon || {}).type] && Array.isArray(e.relics);
     if (!(b && b.v === G.VERSION && b.ci === hero.city && Array.isArray(b.list) && b.list.length === 3 && b.list.every(fine))) { hero.board = { v: G.VERSION, ci: hero.city, list: G.makeOffers(hero) }; save(); }
+    hero.board.list.forEach(G.derive); // броня и здоровье на афише по нынешним правилам, даже если её напечатала прежняя версия
     return hero.board.list;
   }
   on.board = () => {
@@ -576,7 +580,7 @@
   on.speed = () => { speed = 3 - speed; try { localStorage.setItem('rev-areny-speed', speed); } catch (e) { /* не запомним, но сработает */ } speedSync(); $('#speed').blur(); toast(speed > 1 ? 'Бой идёт вдвое быстрее' : 'Обычная скорость боя'); };
   const DESC = {
     back: 'Отступить. От мощного удара можно уйти, и он пройдёт впустую.', fwd: 'Подойти ближе', jump: 'Прыжок через пол-арены с ударом', quick: 'Слабый, но точный. Достаёт с подшагом до двух клеток.', normal: 'Надёжный удар. Достаёт с подшагом до двух клеток.', power: 'Огромный урон и отброс, подшаг на клетку. По стойке почти бесполезен.', kick: 'Подшаг на клетку. Отбрасывает и ломает стойку. У края арены смертельно опасен. Отлетевший упирается: два хода его не сдвинуть.',
-    guard: 'Гасит удар. Мощный удар встречает контратакой. Боится пинка.', jav: 'Бросок издалека', taunt: 'Заводит толпу и сбивает врагу прицел', rest: 'Вернуть половину сил', potion: 'Вылечить 40% здоровья', ult: 'Удар без промаха, ×2,4 урона с любой дистанции!',
+    guard: 'Гасит удар. Мощный удар встречает контратакой. Боится пинка.', jav: 'Бросок издалека', taunt: 'Заводит толпу и сбивает врагу прицел', rest: 'Вернуть половину сил', get potion() { return `Вылечить ${heals()} здоровья`; }, ult: 'Удар без промаха, ×2,4 урона с любой дистанции!',
   };
   function startFight(enemy) {
     preview = null; SC = null; const b = new G.Battle(hero, enemy, G.CITIES[hero.city]);
@@ -654,7 +658,7 @@
     const list = ids.filter((a) => !(far ? ['quick', 'normal', 'power', 'kick'] : ['jump', 'fwd', 'jav']).includes(a) || b.can(0, a));
     const T = V.tut === null ? null : lesson(); V.list = T ? T.allow : list.concat(f.spells); V.goal = T && T.goal; ui.querySelectorAll('.look').forEach((x) => x.classList.remove('look')); if (T && T.look) $(T.look).classList.add('look');
     const one = (a) => {
-      const A = G.ACTIONS[a], cost = b.cost(0, a), ok = b.can(0, a), h = A.base ? b.hit(0, a) : a === 'ult' || (A.spell && a !== 'heal') ? 100 : 0, n = a === 'jav' ? f.jav : a === 'potion' ? f.potions : 0;
+      const A = G.ACTIONS[a], cost = b.cost(0, a), ok = b.can(0, a), h = A.base ? Math.round(b.hit(0, a)) : a === 'ult' || (A.spell && a !== 'heal') ? 100 : 0, n = a === 'jav' ? f.jav : a === 'potion' ? f.potions : 0;
       return `<button class="act ${a === 'ult' ? 'ult' : ''} ${A.spell ? 'spell' : ''} ${ok ? '' : 'off'} k-${a}" data-a="do:${a}" data-t="${a}" ${ok ? '' : 'aria-disabled="true"'}><kbd>${KEYS[a][0]}</kbd>${ic(a, 'ic')}<span class="an">${a === 'ult' ? 'Рёв толпы' : A.name}${n ? ` ×${n}` : ''}</span><span class="af"><span class="${A.mp ? 'mana' : 'stam'}">${A.mp || cost ? ic(A.mp ? 'mp' : 'st') + (A.mp || cost) : '<small>даром</small>'}</span>${h ? `<b class="${h >= 75 ? 'hi' : h >= 50 ? 'mid' : 'lo'}">${h}%</b>` : ''}</span></button>`;
     };
     el.innerHTML = `<div class="tip" id="tip">${tipDefault()}</div><div class="acts ${V.busy ? 'wait' : ''} ${T ? 'tut' : ''}">${T ? lessonBox(T) + T.allow.map(one).join('') : list.map(one).join('')}${f.spells.length && !T ? `<div class="spells n${f.spells.length}">${f.spells.map(one).join('')}</div>` : ''}<button class="act quit" data-a="quit" data-t="quit"><kbd>Esc</kbd>${ic('yield', 'ic')}<span class="an">Сдаться</span></button>${TOUCH && !T ? '<button class="act help" data-a="help"><span class="ic">?</span><span class="an">Что это</span></button>' : ''}</div>`; help = false;
@@ -791,7 +795,7 @@
   // Итог победы. Рядовой бой: короткая строка поверх города. Отдельное окно только тогда, когда с новым уровнем в лавках что-то открылось
   function news(from, to) {
     const l = [], add = (lvl, icon, name, text, act, place) => lvl > from && lvl <= to && l.push({ icon, name, text, act, place });
-    for (let t = 2; t <= 7; t++) add(G.reqLevel(t), 'ar', `Броня: ${G.SLOTS.head[2][t].toLowerCase()} и вещи под стать`, `Новая ступень для всех пяти частей: до +${G.armorVal('body', t) - G.armorVal('body', t - 1)} брони за вещь`, `goto:armor:body:${t}`, 'К броннику');
+    for (let t = 2; t <= 7; t++) add(G.reqLevel(t), 'ar', `Броня: ${G.SLOTS.head[2][t].toLowerCase()} и вещи под стать`, `Новая ступень для всех пяти частей: до +${G.arOn(hero, G.armorVal('body', t) - G.armorVal('body', t - 1))} брони за вещь`, `goto:armor:body:${t}`, 'К броннику');
     for (const s in G.SETS) if (!G.SETS[s].far) add(G.SETS[s].lvl || 1, 'guard', `Доспехи школы «${G.SETS[s].name}»`, `Каждая вещь: ${G.SETS[s].note}`, `goto:armor:set:${s}`, 'К набору');
     for (const k in G.SPELLS) if (!hero.spells.includes(k)) add(G.SPELLS[k][4], k, G.SPELLS[k][0], G.SPELLS[k][3], 'goto:magic', 'К алхимику');
     const tr = hero.trophies.filter((id) => G.TROPHIES[id].slot !== 'weapon' && !hero.bought.includes(id)); for (const id of tr) add(G.reqLevel(G.TROPHIES[id].tier), 'crown', `Трофей: ${G.TROPHIES[id].name}`, G.TROPHIES[id].note, 'goto:armor:tr', 'К трофеям');
