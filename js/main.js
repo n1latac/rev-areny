@@ -82,6 +82,7 @@
     yield: F('M9 30C7 26 6 22 7 17c1-2 4-2 5 0V4c0-4 6-4 6 0v10h5c4 0 5 3 4 7l-2 9z') + K('M18 18h7M18 22h7M18 26h6', 1.8), rudis: F('M16 1l4 5v15h-8V6zM5 20h22v4H5zM14 24h4v7h-4z') + K('M16 6v13M14 10l1 5M18 9v6', 1.3),
     crown: F('M2 9l8 6 6-12 6 12 8-6-4 18H6z') + K('M7 23h18', 1.8),
     sound: F('M3 12h6l9-8v24l-9-8H3z') + L('M22 11c3 3 3 7 0 10M26 7c5 5 5 13 0 18', 2.4), mute: F('M3 12h6l9-8v24l-9-8H3z') + L('M22 12l7 8M29 12l-7 8', 2.6),
+    nomus: F(dot(9, 25, 5) + dot(24, 22, 5)) + L('M13 25V7l15-3v18', 2.8) + K('M3 4l26 26', 5) + L('M3 4l26 26', 2.6),
     bleed: F('M16 1c5 9 10 13 10 19a10 10 0 0 1-20 0C6 14 11 10 16 1z') + K('M11 20c0 3 2 5 4 5', 2), weak: L(dot(16, 16, 9), 2.6) + L('M16 2v6M16 24v6M2 16h6M24 16h6M5 27 27 5', 2.6), stun: L('M16 17c-1-3 4-4 5 0 1 6-9 7-11 0C8 8 21 4 26 13c4 9-7 18-17 14', 2.8),
     vamp: F('M2 5c9 4 19 4 28 0-1 6-3 8-5 9l-3 15-4-14h-4l-4 14-3-15C5 13 3 11 2 5z'), thorns: F(spikes(10, 8, 15)) + KF(dot(16, 16, 4)), idol: F('M4 4c8 3 16 3 24 0v12c0 8-6 13-12 14C10 29 4 24 4 16z') + K('M9 12c1-2 4-2 5 0M18 12c1-2 4-2 5 0M10 19c3 4 9 4 12 0', 2.4),
     phoenix: F('M30 2C13 3 5 12 6 25c10 1 21-5 24-23z') + K('M25 7 8 23M15 10v6M20 7v6M12 20h7M17 15h7', 1.6) + L('M8 23l-5 6', 2.6), scholar: F('M5 3h19c4 0 5 2 5 6h-5v14c0 4-2 6-5 6H6c3-1 4-3 4-6V9c0-3-1-6-5-6z') + K('M14 10h6M14 15h6M14 20h6', 1.8),
@@ -101,11 +102,15 @@
 
   // Делегирование кликов: data-a="имя:аргумент"
   const on = {};
-  ui.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (touched && !b) { const t = e.target.closest('[title]'); if (t) toast(t.title); } if (!b || b.disabled || (touched && firstTap(b))) return; const [n, ...a] = b.dataset.a.split(':'); G.sfx('click'); on[n](...a); });
-  const muteIc = () => ($('#mute').innerHTML = ic(G.muted ? 'mute' : 'sound')); muteIc();
-  $('#mute').onclick = () => { G.muted = !G.muted; muteIc(); $('#mute').blur(); };
+  // Звук нажатия по смыслу кнопки: удар в щит, дверь, пергамент. Пустая строка: у действия свой звук
+  const TAP = { fight: 'start', born: 'start', create: 'start', cont: 'start', do: 'tap', town: 'door', shop: 'door', hero: 'door', board: 'door', title: 'door', tab: 'leaf', page: 'leaf', set: 'leaf', mySet: 'leaf', rumor: 'leaf', next: 'leaf', skip: 'leaf', part: 'leaf', pick: 'leaf', tryOn: 'pick', wt: 'pick', relic: 'heal', buyW: '', buyA: '', buyT: '', buyS: '', buyP: '', up: '', ench: '', respecYes: '', mercy: '', yield: '' };
+  ui.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (touched && !b) { const t = e.target.closest('[title]'); if (t) toast(t.title); } if (!b || b.disabled || (touched && firstTap(b))) return; const [n, ...a] = b.dataset.a.split(':'), s = n === 'st' ? (a[1] > 0 ? 'up' : 'down') : TAP[n] === undefined ? 'click' : TAP[n]; if (s) G.sfx(s); on[n](...a); });
+  const muteIc = () => { const m = $('#mute'); m.innerHTML = ic(['sound', 'nomus', 'mute'][G.sound]); m.title = ['Звук и музыка', 'Звук без музыки', 'Звук выключен'][G.sound]; m.setAttribute('aria-label', m.title); }; muteIc();
+  $('#mute').onclick = () => { G.setSound((G.sound + 1) % 3); muteIc(); G.sfx('click'); toast($('#mute').title); $('#mute').blur(); };
   const btn = (a, t, cls = '', dis = false) => `<button class="btn ${cls}" data-a="${a}" ${dis ? 'disabled' : ''}>${t}</button>`;
-  const show = (s, html) => { const p = TOUCH && stage.dataset.screen === s && ui.querySelector('.panel'), y = p ? p.scrollTop : 0; screen = s; stage.dataset.screen = s; ui.innerHTML = html; if (y) ui.querySelector('.panel').scrollTop = y; };
+  // Музыка: титул и сцены, город и лавки, бой, бой с боссом
+  const tune4 = (s) => { const e = s === 'battle' ? V.enemy : null; G.music(e ? (e.champ || e.semi ? 'boss' : 'fight') : s === 'versus' ? 'boss' : ['title', 'scene', 'choice', 'spoil', 'relic'].includes(s) ? 'myth' : 'town', hero && s !== 'title' && s !== 'create' ? (e ? V.ci : hero.city) : 0); };
+  const show = (s, html) => { const p = TOUCH && stage.dataset.screen === s && ui.querySelector('.panel'), y = p ? p.scrollTop : 0; screen = s; stage.dataset.screen = s; tune4(s); ui.innerHTML = html; if (y) ui.querySelector('.panel').scrollTop = y; };
 
   // ---------- Палец вместо мыши ----------
   // Мышь примеряет вещь наведением и покупает одним нажатием. Палец первым нажатием примеряет, покупает кнопкой внизу (на ноутбуке с сенсором: вторым нажатием)
@@ -388,7 +393,7 @@
     return `<div class="badges">${l.map(([s, n]) => { const S = G.SETS[s], next = G.nextStep(hero, s), last = S.steps[S.steps.length - 1], sp = n >= last[0] && special(last[1]);
       return `<button class="badge ${next ? '' : 'on'}" data-a="mySet:${s}" title="Открыть набор в лавке"><b>${S.name}${pips(n, G.setParts(s).length)}</b>${sp ? `<u>${sp[0]}</u><span>${sp[1]}</span>` : ''}<span>Действует: ${sums(s) || 'пока ничего'}</span>${next ? `<i>Ещё ${many(next[0] - n)}: ${stepText(next)}</i>` : ''}</button>`; }).join('')}</div>`;
   }
-  const pay = (n) => { if (hero.gold < n) { toast('Не хватает монет: ' + (n - hero.gold)); return false; } hero.gold -= n; G.sfx('coin'); save(); return true; };
+  const pay = (n) => { if (hero.gold < n) { G.sfx('deny'); toast('Не хватает монет: ' + (n - hero.gold)); return false; } hero.gold -= n; G.sfx('coin'); save(); return true; };
   // Витрина трофеев: до победы серая вещь и имя владельца, купленная вещь остаётся у героя навсегда
   const trCost = (id) => { const t = G.TROPHIES[id]; return hero.bought.includes(id) ? 0 : Math.max(1, price(G.trophyPrice(id)) - (t.slot === 'weapon' ? tradeW() : tradeA(t.slot))); };
   const trTab = () => `<button class="tab tr ${tab === 'tr' ? 'on' : ''}" data-a="tab:tr">Трофеи</button><button class="tab ${tab === 'set' ? 'on' : ''}" data-a="tab:set">Наборы</button>`;
@@ -453,7 +458,7 @@
   };
   on.buyS = (k) => { if (hero.spells.includes(k)) return; if (lvlOk(G.SPELLS[k][4]) && pay(price(60 + G.SPELLS[k][4] * 45))) { hero.spells.push(k); save(); shop(); } };
   on.buyP = () => { if (hero.potions >= 3) return toast('Больше трёх не унести'); if (pay(price(20 + hero.level * 6))) { hero.potions++; save(); shop(); } };
-  on.up = () => { if (pay(price(G.upgradePrice(hero.weapon)))) { hero.weapon.up = (hero.weapon.up || 0) + 1; save(); G.sfx('clang'); shop(); } };
+  on.up = () => { if (pay(price(G.upgradePrice(hero.weapon)))) { hero.weapon.up = (hero.weapon.up || 0) + 1; save(); G.sfx('forge'); shop(); } };
   on.ench = (e) => { if (pay(price(G.enchantPrice(hero.weapon)))) { hero.weapon.el = e; save(); G.sfx('magic'); shop(); } };
 
   // ---------- Доска контрактов ----------
@@ -557,7 +562,7 @@
     if (i === 'power' && b.dist() <= b.range(1, i)) return 'Враг замахивается! Встаньте в стойку или отойдите';
     return 'Над врагом видно, что он задумал. Повторять одно и то же скучно для толпы.';
   }
-  on.do = (a) => { if (!V || V.busy || V.dead || V.paused) return; if (!V.b.can(0, a)) return toast(why(a)); V.busy = true; const p = $('.acts'); if (p) p.classList.add('wait'); const t = $('#tip'); if (t) t.textContent = ''; V.choose(a); };
+  on.do = (a) => { if (!V || V.busy || V.dead || V.paused) return; if (!V.b.can(0, a)) { G.sfx('deny'); return toast(why(a)); } V.busy = true; const p = $('.acts'); if (p) p.classList.add('wait'); const t = $('#tip'); if (t) t.textContent = ''; V.choose(a); };
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'INPUT') return;
     const ok = e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter', esc = e.code === 'Escape';
@@ -567,7 +572,7 @@
     else if (screen === 'versus') { if (ok || esc) hit(on.go); }
     else if (screen === 'battle' && V) {
       if (esc) return hit(V.paused ? on.stay : on.quit);
-      const code = e.code.replace('Numpad', 'Digit'), a = !V.busy && !V.paused && V.list && V.list.find((k) => KEYS[k][1] === code); if (a) hit(() => on.do(a));
+      const code = e.code.replace('Numpad', 'Digit'), a = !V.busy && !V.paused && V.list && V.list.find((k) => KEYS[k][1] === code); if (a) hit(() => { G.sfx('tap'); on.do(a); });
     } else if (esc && ['hero', 'shop', 'board'].includes(screen)) hit($('#ask') ? on.stay : on.town);
   });
 
@@ -593,7 +598,7 @@
     for (const e of evs) {
       if (!live(v)) return;
       const A = v.act[e.w], O = v.act[1 - e.w]; let sync = true;
-      const done = () => { v.snap = e.snap; v.crowd = e.crowdNow; hudSync(); G.crowdNoise(0.02 + v.crowd * 0.0008); e.snap.forEach((s, i) => { const B = v.act[i]; if (B.rig.base !== 'ko') B.rig.base = s.guard ? 'guard' : s.fx.includes('stun') ? 'stun' : 'idle'; }); };
+      const done = () => { v.snap = e.snap; v.crowd = e.crowdNow; hudSync(); G.crowdNoise(0.02 + v.crowd * 0.0008); G.crowdLevel(v.crowd / 100); e.snap.forEach((s, i) => { const B = v.act[i]; if (B.rig.base !== 'ko') B.rig.base = s.guard ? 'guard' : s.fx.includes('stun') ? 'stun' : 'idle'; }); };
       switch (e.t) {
         case 'move': if (e.jump) { A.rig.play([[170, 'jump'], [230, 'jump']]); G.sfx('swing'); await tween(v, e.w, G.cellX(e.to), 380); } else { G.sfx('step'); await tween(v, e.w, G.cellX(e.to), 130 + 130 * Math.abs(e.to - e.from), e.back ? -1 : 1); } break;
         case 'attack': {
@@ -636,9 +641,9 @@
   // ---------- Итоги ----------
   let after;
   function finish(v, quit) {
-    hero.potions = v.b.f[0].potions; $('#acts').innerHTML = ''; const Q = v.enemy.champ && ST.cities[v.ci], quote = (t) => (t ? `<p class="quote">«${t}»<small>${v.enemy.name}</small></p>` : '');
+    G.music(null); hero.potions = v.b.f[0].potions; $('#acts').innerHTML = ''; const Q = v.enemy.champ && ST.cities[v.ci], quote = (t) => (t ? `<p class="quote">«${t}»<small>${v.enemy.name}</small></p>` : '');
     if (v.b.over === 'win') {
-      G.sfx('horn'); const a = G.rewards(hero, v.enemy, v.b.crowd, true), b = G.rewards(hero, v.enemy, v.b.crowd, false); after = { v, r: [a, b] };
+      G.sfx('win'); const a = G.rewards(hero, v.enemy, v.b.crowd, true), b = G.rewards(hero, v.enemy, v.b.crowd, false); after = { v, r: [a, b] };
       const card = (i, n, icon, t, r) => `<button class="card verdict v${i}" data-a="mercy:${i}"><div class="relic">${ic(icon)}</div><h3>${n}</h3>${t}<br><span class="pr">${gold(r.gold)} ${exp(r.xp)}</span></button>`;
       ui.insertAdjacentHTML('beforeend', `<div class="veil soft"><div class="panel center result win" style="width:660px;top:345px"><h2>Победа</h2>${quote(Q ? Q.win : v.enemy.lose)}<p>Распорядитель смотрит на толпу, толпа смотрит на вас. Ваш знак?</p><div class="cards" style="grid-template-columns:1fr 1fr">${card(0, 'Пощадить', 'mercy', 'Уважение: больше опыта', a)}${card(1, 'Обобрать', 'loot', 'До последней сандалии', b)}</div></div></div>`);
       save();
