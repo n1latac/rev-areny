@@ -175,8 +175,8 @@
     if (n === 'ench') return row('Чары: ' + G.ELEMENTS[k][0], [G.ELEMENTS[k][2], hero.weapon.el ? `Прежние чары «${G.ELEMENTS[hero.weapon.el][0]}» пропадут` : ''], 'Купить ' + q('.num').outerHTML);
     if (n === 'buyP') return row('Лечебное зелье', ['Возвращает 40% здоровья', `У вас ${hero.potions} из 3`], 'Купить ' + pr.innerHTML);
     const own = b.classList.contains('own'), lock = b.classList.contains('lock'), set = q('.set'), stat = [...(q('.ln') || b).childNodes].filter((x) => x.nodeType === 3).map((x) => x.data.trim()).join(' ');
-    const info = n === 'buyS' ? [G.SPELLS[k][3], 'Мана: ' + G.SPELLS[k][1]] : [stat, txt('.fxn'), lock && txt('.req'), ...(own ? [] : changes(a)), set && set.title];
-    return row(txt('b'), info, own || lock ? (pr ? pr.textContent : txt('.beat')) : pr.querySelector('.num') ? 'Купить ' + pr.innerHTML : pr.textContent, own || lock, n === 'buyS' ? '' : own ? '<em class="df same">Сейчас на вас</em>' : diffs(a) || '<em class="df same">= Как сейчас</em>');
+    const info = n === 'buyS' ? [G.SPELLS[k][3], 'Мана: ' + G.SPELLS[k][1]] : [stat, txt('.fxn'), lock && (txt('.req') || txt('.beat')), ...(own ? [] : changes(a)), set && set.title];
+    return row(txt('b'), info, own ? pr.textContent : lock ? (pr ? 'Закрыто: ' + pr.textContent.toLowerCase() : 'Закрыто') : pr.querySelector('.num') ? 'Купить ' + pr.innerHTML : pr.textContent, own || lock, n === 'buyS' ? '' : own ? '<em class="df same">Сейчас на вас</em>' : diffs(a) || '<em class="df same">= Как сейчас</em>');
   }
   const barHint = () => `<p class="idle">${shopKind === 'magic' ? 'Нажмите на товар, чтобы выбрать его. Купить можно будет кнопкой здесь.' : `Сейчас у вас урон <b>${G.hitDmg(hero).join('–')}</b>, броня <b>${G.derive(Object.assign({}, hero)).maxAr}</b>. ${TOUCH ? 'Нажмите' : 'Наведите курсор'} на вещь, и здесь появится сравнение.`}</p>`;
   const buybar = () => { sel = null; return `<div class="buybar" id="buybar">${barHint()}</div>`; };
