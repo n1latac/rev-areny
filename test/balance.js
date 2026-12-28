@@ -14,7 +14,9 @@ const PATCHES = {
   // Правки опора, чемпионы, копьё, чары и оружие по характеристикам вошли в игру с версии 1.3, здесь остались только невнедрённые
   'край': () => edit('knock', "if (this.city.edge && (", "if (this.city.edge && !(f.edgeCd > this.round) && (", "if (w === 1) this.cheer(18);", "f.edgeCd = this.round + 3; if (w === 1) this.cheer(18);"), // шипы ранят одного бойца не чаще раза в 3 хода
   'чемпионы': () => { G.CHAMP_BOOST = (process.env.LV || '0,2,8,4,0,8').split(',').map(Number); }, // другие прибавки чемпионам: LV=0,2,8,4,0,8
-  'уровни': () => { G.reqLevel = (t) => (t <= 1 ? 1 : Math.round((t - 1) * 3.6) + 1); }, // последний ярус вещей открывается в шестом городе
+  'уровни': () => { G.REQ = (process.env.REQ || '1,1,4,7,10,13,16,19').split(',').map(Number); }, // другие уровни открытия брони: REQ=1,1,4,7,10,13,16,19 как в 1.3
+  'запасной': () => { const o = G.canWield; G.canWield = (h, type, t, v) => o(h, type, t, v) || h.level >= 4 + 3 * t; }, // как в 1.3: оружие открывал ещё и уровень
+  'пороги': () => { G.NEED = [0, 0].concat(process.env.NEED.split(',').map(Number)); }, // NEED=6,10,15,20,25,31
   'опыт': () => { const o = G.makeEnemy; G.makeEnemy = (h, d) => { const e = o(h, d); if (d === 2) e.xp = Math.round(e.xp / 1.5 * 1.15); return e; }; },
   'статы': () => { edit('hit', '40 * (x - y)', '65 * (x - y)'); edit('cheer', 'Math.min(0.8, this.f[0].stats.cha * 0.03)', 'Math.min(1.5, this.f[0].stats.cha * 0.06)'); },
   'кожа': () => { const o = G.derive; G.derive = (f) => { o(f); if (f.relics && f.relics.includes('iron')) f.maxAr = Math.round(f.maxAr * 1.2); return f; }; },
@@ -66,8 +68,7 @@ function fight(h, e, ai, log) {
   return { b, t, win: b.over === 'win', hp: b.f[0].hp / b.f[0].maxHp };
 }
 const spend = (h, bl) => { const ks = Object.keys(bl); while (h.points > 0) { const k = ks.sort((x, y) => h.stats[x] / bl[x] - h.stats[y] / bl[y])[0]; h.stats[k]++; h.points--; } };
-const price = (h, p) => Math.max(1, Math.round(p * G.discount(h)));
-const tradeW = (h) => (h.weapon.tr ? 0 : Math.round(G.weaponPrice(h.weapon.tier) * 0.3 + (h.weapon.up || 0) * 15)), tradeA = (h, s) => (h.armor[s] && !h.worn[s] ? Math.round(G.armorPrice(s, h.armor[s]) * 0.3) : 0);
+const price = G.price;
 // Покупки по настоящим ценам лавки: зелья, оружие, броня, чары, остаток в заточку и стихию
 function shop(h, o, L) {
   const buy = (k, p) => { if (p > h.gold) return false; h.gold -= p; if (L) L[k] = (L[k] || 0) + p; return true; };
@@ -76,19 +77,31 @@ function shop(h, o, L) {
   if (o.mage) for (const s of ['fireball', 'heal', 'ice', 'bolt']) if (!h.spells.includes(s) && G.SPELLS[s][4] <= h.level && buy('чары', price(h, 60 + G.SPELLS[s][4] * 45))) h.spells.push(s);
   // смена класса: берём чужое оружие, как только удар им станет сильнее нынешнего
   const pow = (w) => { const [a, b] = G.weaponDmg(w); return (a + b) * G.power({ stats: h.stats, weapon: w }); };
-  if (h.weapon.type !== o.wt && o.swapped) { for (let t = 7; t >= 0; t--) { const w = { type: o.wt, tier: t, up: 0, el: null }; if (wield(h, t, o.wt) && pow(w) > pow(h.weapon) && buy('оружие', Math.max(0, price(h, G.weaponPrice(t)) - tradeW(h)))) { h.weapon = w; break; } } }
-  else if (!o.noWeapon) for (let t = 7; t > h.weapon.tier; t--) if (wield(h, t, o.wt) && buy('оружие', Math.max(0, price(h, G.weaponPrice(t)) - tradeW(h)))) { h.weapon = { type: o.wt, tier: t, up: 0, el: null }; break; }
-  if (!o.noArmor) for (const s of ['body', 'shield', 'head', 'legs', 'arms']) for (let t = 7; t > h.armor[s]; t--) if (can(t) && buy('броня', Math.max(0, price(h, G.armorPrice(s, t)) - tradeA(h, s)))) { h.armor[s] = t; delete h.worn[s]; break; }
+  if (h.weapon.type !== o.wt && o.swapped) { for (let t = 7; t >= 0; t--) { const w = { type: o.wt, tier: t, up: 0, el: null }; if (wield(h, t, o.wt) && pow(w) > pow(h.weapon) && buy('оружие', G.costW(h, t))) { h.weapon = w; break; } } }
+  else if (!o.noWeapon && !(G.ARMS[h.weapon.v] || {}).set) for (let t = 7; t > h.weapon.tier; t--) if (wield(h, t, o.wt) && !(o.goal && t === 7 && G.SETS[o.goal[1]]) && buy('оружие', G.costW(h, t))) { h.weapon = { type: o.wt, tier: t, up: 0, el: null }; break; }
+  // цель: o.goal школа и сет, которые собирает бот. Копит на них и берёт обычную вещь, только если отстал на две ступени
+  if (o.goal) {
+    const far = o.goal.find((s) => G.SETS[s].far), v = far && G.SETS[far].weapon, A = G.ARMS[v], has = v && h.weapon.v === v; let wait = false;
+    if (v && !has && G.partOpen(h, far, 'weapon') && G.canWield(h, A.type, A.tier, v)) { if (buy('сет', G.costW(h, A.tier, v))) h.weapon = { type: A.type, tier: A.tier, up: 0, el: null, v }; else wait = true; }
+    for (const slot of ['arms', 'legs', 'head', 'body', 'shield']) {
+      const s = o.goal.find((g) => G.partOpen(h, g, slot)), id = s && s + ':' + G.garbTier(h, s, slot); if (!id) { for (let t = G.topTier(h.level); t > h.armor[slot]; t--) if (buy('броня', G.costA(h, slot, t))) { Object.assign(h, G.dressed(h, slot, t)); break; } continue; }
+      if (h.worn[slot] === id) continue; if (buy(G.SETS[s].far ? 'сет' : 'школа', G.costA(h, slot, id))) { Object.assign(h, G.dressed(h, slot, id)); continue; }
+      wait = true; const t = G.topTier(h.level); if (t - h.armor[slot] >= 2 && buy('броня', G.costA(h, slot, t))) Object.assign(h, G.dressed(h, slot, t));
+    }
+    if (wait) return;
+  } else if (!o.noArmor) for (const s of ['body', 'shield', 'head', 'legs', 'arms']) for (let t = 7; t > h.armor[s]; t--) if (can(t) && buy('броня', G.costA(h, s, t))) { h.armor[s] = t; delete h.worn[s]; break; }
   if (!o.noExtra) {
-    const best = h.weapon.tier === 7 || !wield(h, h.weapon.tier + 1, o.wt); // точим, когда оружия лучше пока не продают
+    const best = h.weapon.tier === 7 || (G.ARMS[h.weapon.v] || {}).set || !wield(h, h.weapon.tier + 1, o.wt); // точим, когда оружия лучше пока не продают
     while (best && (h.weapon.up || 0) < 5 && buy('заточка', price(h, G.upgradePrice(h.weapon)))) h.weapon.up = (h.weapon.up || 0) + 1;
     if (best && !h.weapon.el && buy('стихия', price(h, G.enchantPrice(h.weapon)))) h.weapon.el = o.el || pick(Object.keys(G.ELEMENTS));
   }
 }
 const newHero = () => { const h = G.newHero('x', {}, Object.fromEntries(STATS.map((s) => [s, 1]))); h.points = 10; return h; };
+// FIT=1: герой берёт класс, который подходит его характеристикам, как подсказывает метка «Вам подходит». Без FIT класс случайный
+const fitting = (b) => { const s = Object.fromEntries(STATS.map((k) => [k, b[k] || 0])), m = Math.max(...TYPES.map((t) => G.skill(s, t))); return pick(TYPES.filter((t) => G.skill(s, t) === m)); };
 // Одна кампания с повторами после поражений. hook(момент, данные) для учёта
 function campaign(o, hook = () => {}) {
-  const h = newHero(); if (o.hpMul) h.hpMul = o.hpMul; let n = 0, row0 = 0; /* поражений подряд */ const wt = o.wt || pick(TYPES); if (START) h.weapon.type = wt; const so = Object.assign({ wt, mage: o.build.mag > (o.build.str || 0) }, o.shop);
+  const h = newHero(); if (o.hpMul) h.hpMul = o.hpMul; let n = 0, row0 = 0; /* поражений подряд */ const wt = o.wt || (process.env.FIT ? fitting(o.build) : pick(TYPES)); if (START) h.weapon.type = wt; const so = Object.assign({ wt, mage: o.build.mag > (o.build.str || 0) }, o.shop);
   while (h.city < 6 && n < (o.max || 250)) {
     if (o.swap && !so.swapped && h.city >= o.swap.city) { so.swapped = true; so.wt = o.swap.wt; o = Object.assign({}, o, { build: o.swap.build }); }
     spend(h, o.build); const L = {}; hook('до лавки', { h }); shop(h, so, L); n++;
@@ -206,6 +219,13 @@ const S = {
     const k = +(process.env.PRICE || 1); console.log(`Средний бот, по ${n} кампаний, предел 250 боёв, цена ×${k}`); head(['Герой', 'дошли без сброса', 'дошли со сбросом', 'боёв, медиана', 'цена, монет', 'бой, в котором сбросил']);
     for (const s of ['agi', 'atk', 'cha', 'mag']) { if (!mine()) continue; const out = []; let N, P = 0, W = 0, q = 0; for (const re of [false, true]) { let dn = 0; N = []; for (let i = 0; i < n; i++) { let run = 0, t = 0, was = false; const o = { build: { [s]: 1 }, wt: process.env.WT || 'mace', ai: middle, shop: { mage: false } }; let purse = 0; const x = campaign(o, (m, d) => { if (m === 'до лавки' && re && !was && run >= 8) { purse = d.h.gold; d.h.gold = 0; } if (m === 'перед боем') { d.h.gold += purse; purse = 0; } if (m !== 'после боя') return; t++; run = d.r.win ? 0 : run + 1; const c = price(d.h, G.respecPrice(d.h) * k); if (re && !was && run >= 8 && d.h.gold >= c) { was = true; d.h.gold -= c; P += c; W += t; q++; G.respec(d.h); o.build = BUILDS['боец']; } }); dn += x.done; N.push(x.n); } out.push(r0(100 * dn / n) + '%'); } N.sort((a, b) => a - b); row(['только ' + G.STATS[s][0], ...out, N[n >> 1], q ? r0(P / q) : '—', q ? r0(W / q) : '—']); }
   },
+  // Чужое оружие без запасного уровня: каждый герой с каждым классом до конца, менять класс нельзя. RE=1 после восьми поражений подряд сбрасывает очки и учится под своё оружие
+  locked(n = 60) {
+    const H = { боец: BUILDS['боец'], ловкач: BUILDS['ловкач'], маг: BUILDS['маг'], 'маг без чар': BUILDS['маг'], шоумен: BUILDS['шоумен'], 'шоумен с ловкостью': { cha: 3, agi: 3, atk: 3, vit: 3 }, мечник: { agi: 4, vit: 3, atk: 2, def: 1 }, копейщик: { atk: 4, vit: 3, agi: 2, def: 1 }, стена: { vit: 4, def: 4, str: 3, atk: 2 }, 'всё поровну': { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 }, 'харизма и магия': { cha: 1, mag: 1 }, 'только защита': { def: 1 }, 'только ловкость': { agi: 1 }, 'только мастерство': { atk: 1 }, 'только харизма': { cha: 1 }, 'только магия': { mag: 1 } };
+    const own = { sword: { agi: 4, vit: 3, atk: 2, def: 1 }, mace: BUILDS['боец'], axe: { str: 3, vit: 4, atk: 2, def: 1 }, spear: { atk: 4, vit: 3, agi: 2, def: 1 } };
+    console.log(`Правки: ${process.env.PATCH || 'нет'}${process.env.RE ? ', со сбросом очков' : ''}. По ${n} кампаний, предел 250 боёв: дошли, % (медиана боёв / у каждого десятого больше)`); head(['Герой', 'бот', ...TYPES.map((t) => G.WEAPONS[t].name)]);
+    for (const k in H) for (const [an, ai] of [['средний', middle], ['случайный', random]]) { if (!mine()) continue; row([k, an, ...TYPES.map((wt) => { let dn = 0; const N = []; for (let i = 0; i < n; i++) { let run = 0, was = false, purse = 0; const o = { build: H[k], wt, ai, diff: 'страховка', shop: { mage: k === 'маг' || (k === 'только магия' && !!process.env.MAGE) } }; const x = campaign(o, (m, d) => { if (!process.env.RE) return; const c = price(d.h, G.respecPrice(d.h)); if (m === 'до лавки' && !was && run >= 8) { purse = d.h.gold; d.h.gold = 0; } if (m === 'перед боем') { d.h.gold += purse; purse = 0; } if (m !== 'после боя') return; run = d.r.win ? 0 : run + 1; if (!was && run >= 8 && d.h.gold >= c) { was = true; d.h.gold -= c; G.respec(d.h); o.build = own[wt]; } }); dn += x.done; N.push(x.n); } N.sort((a, b) => a - b); return `${r0(100 * dn / n)} (${N[n >> 1]} / ${N[Math.floor(n * 0.9)]})`; })]); }
+  },
   // Герои и классы оружия: средняя доля побед над чемпионами, вся кампания, средний бот. HPM урезает здоровье героя, чтобы не упираться в 100%
   classes(n = 60) {
     const H = { боец: BUILDS['боец'], ловкач: BUILDS['ловкач'], маг: BUILDS['маг'], шоумен: BUILDS['шоумен'], стена: { vit: 4, def: 4, str: 3, atk: 2 }, мечник: { agi: 4, vit: 3, atk: 2, def: 1 }, копейщик: { atk: 4, vit: 3, agi: 2, def: 1 }, секирщик: { str: 3, vit: 4, atk: 2, def: 1 }, 'шоумен с мечом': { cha: 3, agi: 3, atk: 3, vit: 3 } }, hpMul = +(process.env.HPM || 1);
@@ -280,6 +300,25 @@ const S = {
       for (let i = 0; i < n; i++) { last = null; const x = campaign({ build: BUILDS[['боец', 'ловкач', 'шоумен'][i % 3]], ai, diff }, (k, d) => { const r = R[Math.min(5, d.h.city)]; if (k === 'до лавки') { if (last != null) r.inc += Math.max(0, d.h.gold - last); } if (k === 'перед боем') { r.vis++; for (const q in d.L) r.sp[q] = (r.sp[q] || 0) + d.L[q]; if (!Object.keys(d.L).some((q) => q !== 'зелья')) r.empty++; const t = Math.min(7, Math.floor((d.h.level - 1) / 3) + 1); if (d.st === 'champ' && d.h.wins === 3) { r.n++; r.left += d.h.gold; r.lv += d.h.level; r.full += d.h.weapon.tier >= t && Object.values(d.h.armor).every((a) => a >= t); } last = d.h.gold; } }); end += x.h.gold; }
       console.log(`\n${nm}, ${n} кампаний, в среднем за город`); head(['Город', 'уровень у чемпиона', 'доход', 'оружие', 'броня', 'заточка', 'стихия', 'зелья', 'остаток у чемпиона', 'всё лучшее уже куплено', 'заходов без покупки вещей']);
       R.forEach((r, i) => row([i + 1, (r.lv / r.n).toFixed(1), r0(r.inc / n), ...['оружие', 'броня', 'заточка', 'стихия', 'зелья'].map((k) => r0((r.sp[k] || 0) / n)), r0(r.left / r.n), r0(100 * r.full / r.n) + '%', r0(100 * r.empty / r.vis) + '%'])); console.log('Остаток в конце кампании: ' + r0(end / n));
+    }
+  },
+  // Доход и траты по городам: герой в обычных вещах, в школе и с целью собрать сет дальних земель. Когда собран полный сет и сколько боёв он стоил
+  prices(n = 200) {
+    const V = { knight: [{ str: 4, vit: 3, atk: 2, def: 1 }, 'mace'], wolf: [{ str: 4, vit: 4, atk: 2 }, 'axe'], scorpion: [{ agi: 4, vit: 3, atk: 2, str: 1 }, 'sword'], sea: [{ atk: 4, vit: 3, agi: 2, def: 1 }, 'spear'], praetor: [{ def: 4, vit: 3, str: 3 }, 'mace'], sun: [{ mag: 5, vit: 3, atk: 2 }, 'spear'] };
+    const L = [['обычные вещи', null, 'боец'], ['школа фракийца', ['thraex'], 'боец']]; for (const s in V) L.push([G.SETS[s].name, [s, 'thraex'], s]);
+    const D = [['умелый, равные', skilled, 1], ['умелый, опасные', skilled, 2], ['средний, равные', middle, 1], ['случайный, равные', random, 'страховка']], ks = ['оружие', 'броня', 'школа', 'сет', 'заточка', 'стихия', 'чары', 'зелья'];
+    for (const [nm, goal, who] of L) for (const [dn, ai, diff] of D) {
+      if (!mine()) continue; const R = G.CITIES.map(() => ({ n: 0, inc: 0, f: 0, sp: {}, left: 0 })), three = [], full = []; let end = 0, done = 0, F = 0;
+      for (let i = 0; i < n; i++) {
+        let last = null, city = 0, t3 = 0, t6 = 0; const b = V[who], x = campaign({ build: b ? b[0] : BUILDS[who], wt: b ? b[1] : undefined, ai, diff, max: 300, shop: { goal } }, (k, { h, L: B, st }) => {
+          const r = R[Math.min(5, h.city)]; if (k === 'до лавки') { if (last != null) R[city].inc += h.gold - last; city = Math.min(5, h.city); }
+          if (k !== 'перед боем') return; r.f++; for (const q in B) r.sp[q] = (r.sp[q] || 0) + B[q]; last = h.gold; if (st === 'champ' && !h.seenC) h.seenC = {}; if (st === 'champ' && !h.seenC[h.city]) { h.seenC[h.city] = 1; r.n++; r.left += h.gold; }
+          if (goal) { const c = G.setCount(h, goal[0]), all = G.setParts(goal[0]).length, now = h.city + 1; if (c >= 3 && !t3) three.push(t3 = now); if (c >= all && !t6) full.push(t6 = now); }
+        }); if (last != null) R[5].inc += x.h.gold - last; end += x.h.gold; done += x.done; F += x.n;
+      }
+      const av = (a) => (a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) + ' (' + r0(100 * a.length / n) + '%)' : '—'), used = ks.filter((k) => R.some((r) => r.sp[k]));
+      console.log(`\n${nm}, ${dn}: дошли ${done}/${n}, боёв ${(F / n).toFixed(1)}, в конце ${r0(end / n)} монет${goal ? `; 3 вещи в городе ${av(three)}, полный набор в городе ${av(full)}` : ''}`);
+      head(['Город', 'боёв', 'доход', 'за бой', ...used, 'всего трат', 'остаток у чемпиона']); R.forEach((r, i) => row([i + 1, (r.f / n).toFixed(1), r0(r.inc / n), r0(r.inc / r.f), ...used.map((k) => r0((r.sp[k] || 0) / n)), r0(used.reduce((a, k) => a + (r.sp[k] || 0), 0) / n), r0(r.left / (r.n || 1))]));
     }
   },
   curve(n = 250) {
