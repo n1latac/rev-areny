@@ -48,7 +48,7 @@
 
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(hero)); } catch (e) { /* приватный режим: играем без сохранения */ } };
   const load = () => { try { return migrate(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return null; } };
-  // hero.story: e/b/w + номер города (вход, перед боем, после победы), ending. В старых сохранениях поля нет: пройденное считаем увиденным.
+  // hero.story: e/k/b/w + номер города (вход, разговор после полубосса, перед боем, после победы), m/g пощажено и обобрано, v версия сюжета, ending. В старых сохранениях поля нет: пройденное считаем увиденным.
   function migrate(h) {
     if (!h || !h.story) { if (!h || !h.stats) return null; h.story = {}; for (let i = 0; i < 6; i++) if (h.champion ? i < 5 : i < h.city) for (const k of 'ebw') h.story[k + i] = 1; if (h.champion) h.story.e5 = 1; }
     return G.migrateTrophies(h);
@@ -229,11 +229,15 @@
   }
   function title() {
     const s = load(); V = null; preview = null; SC = null; G.crowdNoise(0.004);
-    show('title', `<div class="title">${logo()}<p>Ланиста купил тебя за чужой долг. Толпа уже делает ставки.</p>
+    show('title', `<div class="title">${logo()}<p>Тебя продали за чужой долг. Пояс с шестью узлами отдали просто так.</p>
       <div class="col">${s ? btn('cont', `Продолжить: ${esc(s.name)}, ур. ${s.level}`, 'gold big') : ''}${btn('create', 'Новый гладиатор', s ? '' : 'big')}</div></div>${fullBtn()}<small class="ver">${G.VERSION}</small>`);
   }
   on.title = title;
-  on.cont = () => { hero = load(); if (!hero) return title(); hero.pend ? afterWin() : hero.recap ? home() : town(); };
+  on.cont = () => {
+    hero = load(); if (!hero) return title(); const st = hero.story, go = () => { st.v = 2; save(); hero.pend ? afterWin() : hero.recap ? home() : town(); };
+    if (st.v || hero.champion || st.ending) return go(); // игра начата до «Шести узлов»: сперва коротко напомним, откуда пояс
+    hero.city ? scene(ST.recap, go, { bg: 't' + hero.city }) : scene(ST.intro, go, { art: 'intro' });
+  };
   let draft, part = 0; // part: на телефоне создание героя в два шага, облик и характеристики
   on.create = () => {
     draft = { name: G.pick(G.NAMES), look: { skin: G.SKIN[1], hair: 1, hairCol: G.HAIR[0], beard: 0, scale: 1 }, stats: { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 }, points: 10, wt: 'sword' }; statSel = 'str'; part = 0;
@@ -297,18 +301,22 @@
     const s = load(); if (!s) return on.bornYes();
     ask('Заменить старого героя?', `<p>Сейчас сохранён боец <b>${esc(s.name)}, уровень ${s.level}</b>. Новый займёт его место, и вернуть старого будет нельзя.</p>`, btn('cont', 'Играть старым', 'gold') + btn('bornYes', 'Заменить новым'));
   };
-  on.bornYes = () => { hero = G.newHero(draft.name.trim() || 'Безымянный', draft.look, draft.stats, draft.wt); hero.story = {}; hero.tut = 1; save(); scene(ST.intro, () => { town(); }, { art: 'intro' }); };
+  on.bornYes = () => { hero = G.newHero(draft.name.trim() || 'Безымянный', draft.look, draft.stats, draft.wt); hero.story = { v: 2 }; hero.tut = 1; save(); scene(ST.intro, () => { town(); }, { art: 'intro' }); };
 
   // ---------- Сюжетные сцены ----------
   const ST = G.STORY; let SC = null, VS = null;
-  const say = (t) => esc(t).split('{имя}').join(esc(hero.name)), once = (k) => { hero.story[k] = 1; save(); };
+  const nb = (t) => t.replace(/[-…](?=[а-яё])/gi, '$&\u2060'); // «с-список» и «…Правда» не рвутся на две строки
+  const say = (t) => esc(nb(t)).split('{имя}').join(esc(hero.name)).split('{узлы}').join(6 - hero.city), once = (k) => { hero.story[k] = 1; save(); };
   // o: { bg: 't0' | 'a0' | 'abyss', foe: боец справа, head: [заголовок, подпись], art }
   function scene(lines, done, o = {}) {
-    V = null; preview = null; SC = { lines, i: 0, done, o, hero: o.ending === 'free' ? Object.assign({}, hero, { weapon: { type: 'sword', tier: 1, tr: 'rudis' } }) : hero, t: 0, rigs: [new G.Rig(), new G.Rig()] }; page();
+    V = null; preview = null; SC = { lines: lines.filter((l) => !l[2] || l[2](hero.story, hero)), i: 0, done, o, hero, foe: o.foe || null, down: o.down, t: 0, rigs: [new G.Rig(), new G.Rig()] }; page();
   }
   function page() {
-    const s = SC, [w, t] = s.lines[s.i], o = s.o, name = { h: esc(hero.name), c: o.foe && o.foe.name, a: 'Бездна', n: '' }[w]; s.who = w;
-    show('scene', `<div class="scene" data-a="next"><i class="lb t"></i><i class="lb b"></i>${o.head ? `<div class="chapter ${s.i ? 'still' : ''}"><h1>${o.head[0]}</h1><span>${o.head[1] || ''}</span></div>` : ''}
+    const s = SC, [k, t] = s.lines[s.i], o = s.o, near = ST.cast[k] || (k === 'c' ? o.foe : k === 's' ? G.makeSemi(hero.city) : k >= '0' && k <= '4' ? G.makeChampion(+k) : null), w = near ? 'c' : k === 'x' ? 'n' : k;
+    if (near ? !s.foe || s.foe.name !== near.name : k === 'x') { s.foe = near; s.down = k === '5'; s.rigs[1] = new G.Rig(); } // справа стоит тот, кто говорил последним
+    if (o.ending === 'free' && k === 'l') { s.gift = true; s.hero = Object.assign({}, hero, { weapon: { type: 'sword', tier: 1, tr: 'rudis' } }); }
+    const name = { h: esc(hero.name), c: near && near.name, a: 'Голос снизу', n: '' }[w]; s.who = w;
+    show('scene', `<div class="scene" data-a="next"><i class="lb t"></i><i class="lb b"></i>${o.head && (w !== 'a' || o.ending) ? `<div class="chapter ${s.i ? 'still' : ''}"><h1>${o.head[0]}</h1><span>${o.head[1] || ''}</span></div>` : ''}
       <div class="speech ${w}">${name ? `<b class="plaque">${name}</b>` : ''}<p>${say(t)}</p></div><div class="scenebar"><span class="pips">${s.lines.map((_, i) => `<i class="${i <= s.i ? 'on' : ''}"></i>`).join('')}</span><span class="next">Дальше <kbd>Пробел</kbd></span><button class="skip" data-a="skip">Пропустить <kbd>Esc</kbd></button></div></div>`);
     if (w === 'a') G.sfx('boom');
   }
@@ -319,7 +327,7 @@
     const ci = hero.city, seen = hero.story['r' + ci], cities = ST.cities[ci]; preview = null; SC = null;
     const go = () => { if (!VS || VS.enemy !== enemy) return; clearTimeout(VS.tm); VS = null; startFight(enemy); };
     VS = { enemy, ci, t: 0, go, rigs: [new G.Rig(), new G.Rig()], hit: false, tm: setTimeout(go, 3900) }; hero.story['r' + ci] = 1; save();
-    show('versus', `<div class="versus" data-a="go"><i class="lb t"></i><i class="lb b"></i><div class="vs-name ${enemy.name.length > 16 ? 'long' : ''}"><span>Чемпион · ${G.CITIES[ci].name}</span><h1>${enemy.name}</h1><p>«${seen ? G.pick(ST.again) : enemy.say}»</p></div><div class="vs-hero">${esc(hero.name)}<small>уровень ${hero.level}</small></div><span class="next">К бою <kbd>Пробел</kbd></span></div>`);
+    show('versus', `<div class="versus" data-a="go"><i class="lb t"></i><i class="lb b"></i><div class="vs-name ${enemy.name.length > 16 ? 'long' : ''}"><span>Чемпион · ${G.CITIES[ci].name}</span><h1>${enemy.name}</h1><p>«${hero.story.ending ? G.pick(cities.later) : seen ? G.pick(cities.again) : nb(enemy.say)}»</p></div><div class="vs-hero">${esc(hero.name)}<small>уровень ${hero.level}</small></div><span class="next">К бою <kbd>Пробел</kbd></span></div>`);
     G.sfx('horn'); G.crowdNoise(0.05); heat(enemy, 1, 1); heat(hero, 0, 1); // первый показ оружия дорогой: прячем его до начала движения
   }
   on.go = () => VS && VS.go();
@@ -331,13 +339,16 @@
     V = null; preview = null; save(); G.crowdNoise(0.006);
     const ci = hero.city, Q = ST.cities[ci];
     if (!hero.story['e' + ci]) return scene(Q.enter, () => { once('e' + ci); town(); if (!hero.totalWins && !hero.losses) toast('Загляните в лавки: в кошельке 150 монет'); }, { bg: 't' + ci, head: [G.CITIES[ci].name, Q.place], solo: true });
-    const pool = (ST.rumorsEnd[hero.story.ending] || []).concat(ST.rumors[ci]); let k; do k = G.pick(pool); while (k === rumor && pool.length > 1); rumor = k;
-    const st = G.stage(hero), left = G.WINS_NEEDED - hero.wins, h = hero.points ? `Лудус <i class="plus">+${hero.points}</i>` : 'Лудус';
+    const st = G.stage(hero); if (st === 'champ' && !hero.champion && !hero.story['k' + ci]) return scene(Q.talk, () => { once('k' + ci); town(); }, { bg: 't' + ci });
+    const pool = rumors(); let k; do k = G.pick(pool); while (k === rumor && pool.length > 1); rumor = k;
+    const left = G.WINS_NEEDED - hero.wins, h = hero.points ? `Лудус <i class="plus">+${hero.points}</i>` : 'Лудус';
     show('town', topbar() + spot('shop:weapon', 20, 270, 190, 290, 'Оружейник') + spot('shop:armor', 224, 290, 184, 270, 'Бронник') + spot('board', 440, 200, 400, 300, { norm: 'Арена', semi: 'Арена: полубосс!', champ: 'Арена: бой с чемпионом!' }[st]) + spot('shop:magic', 872, 290, 184, 270, 'Алхимик') + spot('hero', 1070, 270, 190, 290, h)
-      + `<button class="rumor" data-a="rumor" title="Ещё слух"><b>Слухи</b><span id="rum">${rumor}</span></button><div class="notice"><b>${G.CITIES[ci].arena}</b><span class="pips">${[0, 1, 2].map((i) => `<i class="${i < hero.wins && !(i === 2 && st === 'semi') ? 'on' : ''} ${i === 2 ? 'semi' : ''}" ${i === 2 ? 'title="Полубосс"' : ''}></i>`).join('')}</span><br>${st === 'norm' ? `Побед до боя с чемпионом: ${left}` : `<em>${(st === 'semi' ? G.SEMIS : G.CHAMPS)[ci].name} ждёт вас</em>`}<br><span class="muted">${G.CITIES[ci].note}</span></div>`);
+      + `<button class="rumor" data-a="rumor" title="Ещё слух"><b>Слухи</b><span id="rum">${say(rumor)}</span></button><div class="notice"><b>${G.CITIES[ci].arena}</b><span class="pips">${[0, 1, 2].map((i) => `<i class="${i < hero.wins && !(i === 2 && st === 'semi') ? 'on' : ''} ${i === 2 ? 'semi' : ''}" ${i === 2 ? 'title="Полубосс"' : ''}></i>`).join('')}</span><br>${st === 'norm' ? `Побед до боя с чемпионом: ${left}` : `<em>${(st === 'semi' ? G.SEMIS : G.CHAMPS)[ci].name} ждёт вас</em>`}<br><span class="muted">${G.CITIES[ci].note}</span></div>`);
   }
   let rumor;
-  on.rumor = () => { const p = (ST.rumorsEnd[hero.story.ending] || []).concat(ST.rumors[hero.city]); rumor = p[(p.indexOf(rumor) + 1) % p.length]; $('#rum').textContent = rumor; };
+  // После финала прежние слухи устарели. О пощаде и обобранных говорят, когда набралось пять побед
+  const rumors = () => { const st = hero.story; return (ST.rumorsEnd[st.ending] || ST.rumors[hero.city]).concat((st.m || 0) + (st.g || 0) < 5 ? [] : ST.rumorsWay[ST.kind(st) ? 'kind' : 'hard']); };
+  on.rumor = () => { const p = rumors(); rumor = p[(p.indexOf(rumor) + 1) % p.length]; $('#rum').innerHTML = say(rumor); };
   on.town = () => { if (screen === 'hero' && draft) { hero.stats = draft.stats; hero.points = draft.points; } draft = null; town(); };
 
   // ---------- Казарма ----------
@@ -544,7 +555,7 @@
     const ci = hero.city; offers = champ ? [G.makeChampion(hero.city, up)] : semi ? [G.makeSemi(hero.city, up)] : posters();
     if (hero.story.ending === 'free' && !champ) offers.forEach((e) => (e.look.corrupt = 0)); // договора нет, порча ушла
     show('board', topbar(true) + `<div class="panel center" style="width:${one ? 560 : 1080}px;top:390px"><h2>${champ ? 'Главный бой игр' : semi ? 'Последний заслон' : 'Афиша боёв'}</h2><p class="muted" style="margin:4px 0 10px">${tut ? `Первый бой учебный: игра подскажет, что делать. ${btn('noTut', 'Пропустить обучение', 'sm alt')}` : G.CITIES[hero.city].note}</p>
-      <div class="cards" style="grid-template-columns:repeat(${offers.length},1fr)">${offers.map((e, i) => `<div class="card poster"><canvas width="300" height="270" data-op="${i}"></canvas><h3>${e.name}</h3>${one ? `${semi ? `<b class="risk r2">Полубосс, ${e.school}</b><br>` : ''}<i>«${e.say}»</i><br>` : `<b class="risk r${i}">${e.far ? `Гость арены: ${e.school}<br>` : ['Лёгкий', 'Равный', 'Опасный'][i]}</b> `}Уровень ${e.level} <span class="num hp">${ic('hp')}${e.maxHp}</span> <span class="num ar">${ic('ar')}${e.maxAr}</span><br>${e.relics.map((r) => `<span class="tag" ${noted(TRAIT[r] || G.RELICS[r][2])}>${G.TRAITS[r] || G.RELICS[r][0]}</span>`).join('') || '<span class="muted">Боец без причуд</span>'}<br><span class="pr">${gold(e.gold)} ${exp(e.xp)}</span>${one ? spoils(ci, champ ? 'champ' : 'semi') : ''}<br>${btn('fight:' + i, tut && i ? 'После обучения' : 'На песок!', 'sm', tut && i > 0)}</div>`).join('')}</div></div>`);
+      <div class="cards" style="grid-template-columns:repeat(${offers.length},1fr)">${offers.map((e, i) => `<div class="card poster"><canvas width="300" height="270" data-op="${i}"></canvas><h3>${e.name}</h3>${one ? `${semi ? `<b class="risk r2">Полубосс, ${e.school}</b><br>` : ''}<i>${said(e.say)}</i><br>` : `<b class="risk r${i}">${e.far ? `Гость арены: ${e.school}<br>` : ['Лёгкий', 'Равный', 'Опасный'][i]}</b> `}Уровень ${e.level} <span class="num hp">${ic('hp')}${e.maxHp}</span> <span class="num ar">${ic('ar')}${e.maxAr}</span><br>${e.relics.map((r) => `<span class="tag" ${noted(TRAIT[r] || G.RELICS[r][2])}>${G.TRAITS[r] || G.RELICS[r][0]}</span>`).join('') || '<span class="muted">Боец без причуд</span>'}<br><span class="pr">${gold(e.gold)} ${exp(e.xp)}</span>${one ? spoils(ci, champ ? 'champ' : 'semi') : ''}<br>${btn('fight:' + i, tut && i ? 'После обучения' : 'На песок!', 'sm', tut && i > 0)}</div>`).join('')}</div></div>`);
     ui.querySelectorAll('[data-op]').forEach((k) => G.drawFighter(k.getContext('2d'), G.bare(offers[k.dataset.op]), G.POSES.idle, { x: 158, y: 256, scale: one ? 0.78 : 0.85, dir: -1 }));
     setTimeout(() => { if (screen !== 'board') return; wc.canvas.qk = cv.qk; const m = c.getTransform(); wc.setTransform(m.a, 0, 0, m.d, 0, 0); G.drawArena(wc, ci, time, 0); }, 120); // арена печётся, пока игрок читает афишу
   };
@@ -656,7 +667,7 @@
   on.quit = () => {
     if (!V || V.dead || V.paused || V.b.over) return; pause(V, true);
     const loss = Math.round(hero.gold * 0.15);
-    ui.insertAdjacentHTML('beforeend', `<div class="veil" id="ask"><div class="panel center" role="dialog" aria-label="Сдаться?" style="width:520px;top:330px"><h2>Просить пощады?</h2><p>Поднять палец значит проиграть бой: лекарь возьмёт ${loss} монет, толпа возьмёт остальное достоинство.</p><div class="row" style="justify-content:center">${btn('stay', 'Драться дальше', 'gold')}${btn('yield', 'Сдаться')}</div></div></div>`);
+    ui.insertAdjacentHTML('beforeend', `<div class="veil" id="ask"><div class="panel center" role="dialog" aria-label="Сдаться?" style="width:520px;top:330px"><h2>Просить пощады?</h2><p>Поднять палец значит проиграть бой: лекарь возьмёт ${loss} монет.</p><div class="row" style="justify-content:center">${btn('stay', 'Драться дальше', 'gold')}${btn('yield', 'Сдаться')}</div></div></div>`);
     $('#ask .btn').focus({ preventScroll: true });
   };
   on.stay = () => { const a = $('#ask'); if (a) a.remove(); for (const x of ui.children) x.inert = false; if (V) pause(V, false); };
@@ -754,20 +765,22 @@
 
   // ---------- Итоги ----------
   let after;
+  const said = (t) => (t[0] === '(' ? t.slice(1, -1) : `«${nb(t)}»`); // у немой Эхиды вместо слов жест
+  const heal = () => { const H = ST.heal; return hero.story.ending === 'free' ? G.pick(H.free) : H.first[hero.losses - 1] || G.pick(H.more); };
   function finish(v, quit) {
-    G.music(null); delete hero.board; delete hero.tut; hero.potions = v.b.f[0].potions; $('#acts').innerHTML = ''; const Q = v.enemy.champ && ST.cities[v.ci], quote = (t) => (t ? `<p class="quote">«${t}»<small>${v.enemy.name}</small></p>` : '');
+    G.music(null); delete hero.board; delete hero.tut; hero.potions = v.b.f[0].potions; $('#acts').innerHTML = ''; const Q = v.enemy.champ && ST.cities[v.ci], quote = (t, who) => (t ? `<p class="quote">${said(t)}<small>${who || v.enemy.name}</small></p>` : '');
     if (v.b.over === 'win') {
       G.sfx('win'); const a = G.rewards(hero, v.enemy, v.b.crowd, true), b = G.rewards(hero, v.enemy, v.b.crowd, false); after = { v, r: [a, b] };
       const card = (i, n, icon, t, r) => `<button class="card verdict v${i}" data-a="mercy:${i}"><div class="relic">${ic(icon)}</div><h3>${n}</h3>${t}<br><span class="pr">${gold(r.gold)} ${exp(r.xp)}</span></button>`;
-      ui.insertAdjacentHTML('beforeend', `<div class="veil soft"><div class="panel center result win" style="width:660px;top:345px"><h2>Победа</h2>${quote(Q ? Q.win : v.enemy.lose)}<p>Распорядитель смотрит на толпу, толпа смотрит на вас. Ваш знак?</p><div class="cards" style="grid-template-columns:1fr 1fr">${card(0, 'Пощадить', 'mercy', 'Уважение: больше опыта', a)}${card(1, 'Обобрать', 'loot', 'До последней сандалии', b)}</div></div></div>`);
+      ui.insertAdjacentHTML('beforeend', `<div class="veil soft"><div class="panel center result win" style="width:660px;top:345px"><h2>Победа</h2>${quote(Q ? Q.win : v.enemy.lose)}<p>Соперник лежит и ждёт. Толпа тоже ждёт. Что покажете?</p><div class="cards" style="grid-template-columns:1fr 1fr">${card(0, 'Пощадить', 'mercy', 'Помочь встать. Больше опыта', a)}${card(1, 'Обобрать', 'loot', 'Забрать всё до сандалий. Больше монет', b)}</div></div></div>`);
       save();
     } else {
       G.sfx('lose'); const { fee: loss, pay: wage, xp } = G.defeat(hero, v.enemy, quit); hero.gold += wage - loss; hero.losses++; const up = G.addXp(hero, xp); save();
-      ui.insertAdjacentHTML('beforeend', `<div class="veil soft"><div class="panel center result lose" style="width:560px;top:345px"><h2>${quit ? 'Пощада' : 'Поражение'}</h2>${quote(Q && Q.lose)}<p>${quit ? ST.quitText : 'Лекарь собрал вас по частям. Почти все подошли.'}</p><div class="toll"><span class="num gold">${ic('coin')}−${loss}</span>${wage ? `<span class="num gold" title="Плата за честный бой">${ic('coin')}+${wage}</span>` : ''}<span class="num">${ic('xp')}+${xp}</span></div>${up ? '<p><b>Новый уровень!</b></p>' : ''}${advice()}${btn(up ? 'hero' : 'town', up ? 'Раздать очки' : 'В город', 'gold')}</div></div>`);
+      ui.insertAdjacentHTML('beforeend', `<div class="veil soft"><div class="panel center result lose" style="width:560px;top:345px"><h2>${quit ? 'Пощада' : 'Поражение'}</h2>${quote(Q && Q.lose)}${quit ? `<p>${ST.quitText}</p>` : quote(heal(), ST.cast.m.name)}<div class="toll"><span class="num gold">${ic('coin')}−${loss}</span>${wage ? `<span class="num gold" title="Плата за честный бой">${ic('coin')}+${wage}</span>` : ''}<span class="num">${ic('xp')}+${xp}</span></div>${up ? '<p><b>Новый уровень!</b></p>' : ''}${advice()}${btn(up ? 'hero' : 'town', up ? 'Раздать очки' : 'В город', 'gold')}</div></div>`);
     }
   }
   on.mercy = (i) => {
-    if (!after) return; const { v, r } = after, w = r[+i], ci = v.ci; after = null; hero.gold += w.gold; hero.totalWins++; G.sfx('coin'); const from = hero.level; G.addXp(hero, w.xp); hero.recap = { gold: w.gold, xp: w.xp, from };
+    if (!after) return; const { v, r } = after, w = r[+i], ci = v.ci, st = hero.story, good = +i === 0; after = null; st[good ? 'm' : 'g'] = (st[good ? 'm' : 'g'] || 0) + 1; if (v.enemy.champ) st['m' + ci] = good ? 1 : 0; hero.gold += w.gold; hero.totalWins++; G.sfx('coin'); const from = hero.level; G.addXp(hero, w.xp); hero.recap = { gold: w.gold, xp: w.xp, from };
     const got = v.enemy.champ || v.enemy.semi ? G.unlock(hero, ci, v.enemy.champ ? 'champ' : 'semi') : [];
     if (v.enemy.semi) { hero.wins = G.WINS_NEEDED; save(); return spoil(got, home); }
     if (!v.enemy.champ) { hero.wins++; save(); return home(); }
@@ -814,7 +827,7 @@
   on.spoil = () => { const d = spoilDone; spoilDone = null; d && d(); };
   function choice() {
     const C = ST.choice, one = (k, icon) => `<button class="fate ${k}" data-a="fate:${k}">${ic(icon)}<h2>${C[k][0]}</h2><p>${C[k][1]}</p></button>`; SC = { o: { bg: 'abyss' }, who: 'a', t: 0, rigs: [new G.Rig(), new G.Rig()] };
-    show('choice', `<div class="choice"><h1>${C.title}</h1><p>${C.text}</p><div class="fates">${one('throne', 'crown')}${one('free', 'rudis')}</div></div>`);
+    show('choice', `<div class="choice"><h1>${C.title}</h1><p>${C[ST.kind(hero.story) ? 'kind' : 'hard']}</p><div class="fates">${one('throne', 'crown')}${one('free', 'rudis')}</div></div>`);
   }
   on.fate = (k) => {
     if (hero.story.ending) return; const E = ST.endings[k]; hero.story.ending = k;
@@ -932,16 +945,18 @@
     c.globalAlpha = a * f; c.fillStyle = talk ? '#ffc04a' : '#e0481c'; for (const q of [-66, -46, -26, 26, 46, 66]) { c.beginPath(); c.roundRect(q - 3, 114, 6, 58 - Math.abs(q) * 0.45, 3); c.fill(); }
     c.restore();
   }
-  const actor = (f, rig, dt, x, y, dir, sc, mood) => { rig.update(dt, time); G.drawFighter(c, G.bare(f), rig.p, { x, y, dir, scale: sc, time: time + x, breath: rig.breath, mood }); };
+  const actor = (f, rig, dt, x, y, dir, sc, mood) => { rig.update(dt, time); G.drawFighter(c, G.bare(f), rig.p, { x, y, dir, scale: sc, time: time + x, breath: rig.breath, mood, noWeapon: f.unarmed }); };
   function drawScene(dt) {
     const s = SC, o = s.o, w = s.who; s.t += dt; const intro = o.art === 'intro';
-    c.drawImage(backdrop(intro ? ['a5', 'a5', 't0', 't0', 'a0'][s.i] : o.bg), 0, 0);
-    const dark = o.bg === 'abyss' || w === 'a' || (intro && s.i === 0); s.ab = G.clamp((s.ab || 0) + (dark ? dt : -dt) / 500, 0, 1);
-    if (s.ab > 0) { if (o.bg !== 'abyss') { c.globalAlpha = s.ab * 0.94; c.drawImage(backdrop('abyss'), 0, 0); c.globalAlpha = 1; } abyss(s.ab, w === 'a', o.ending ? 880 : 640, !!o.ending || screen === 'choice'); }
+    c.drawImage(backdrop(intro ? ST.introBg[s.i] : o.bg), 0, 0);
+    const dark = o.bg === 'abyss' || w === 'a', aside = !s.foe && screen !== 'choice' && (o.ending || w === 'a'); // aside: герой и голос вдвоём, шлем справа
+    s.ab = G.clamp((s.ab || 0) + (dark ? dt : -dt) / 500, 0, 1);
+    if (s.ab > 0) { if (o.bg !== 'abyss') { c.globalAlpha = s.ab * 0.94; c.drawImage(backdrop('abyss'), 0, 0); c.globalAlpha = 1; } s.ax = G.lerp(s.ax || (aside ? 880 : 640), aside ? 880 : 640, Math.min(1, dt / 200)); abyss(s.ab, w === 'a', s.ax, !!o.ending || screen === 'choice'); }
     embers(dt); if (screen === 'choice') return;
     const talk = (k) => (w === k ? (Math.sin(s.t / 120) > 0 && s.t % 4000 < 2200 ? 'yell' : null) : null), near = (k) => { const q = 'n' + k; return (s[q] = G.lerp(s[q] || 0, w === k ? 1 : 0, Math.min(1, dt / 140))); };
-    if (intro ? s.i > 1 : o.foe || o.ending || o.solo) { const h = near('h'); s.rigs[0].base = intro && s.i < 4 ? 'stun' : o.ending === 'free' && s.i >= 3 ? 'win' : 'idle'; actor(s.hero, s.rigs[0], dt, o.foe ? 300 + h * 40 : o.bg === 'abyss' ? 400 : 640, 590, 1, 1.5, talk('h')); }
-    if (o.foe) { const h = near('c'); s.rigs[1].base = o.down ? 'rest' : 'idle'; actor(o.foe, s.rigs[1], dt, 975 - h * 40, 590, -1, 1.42, talk('c')); }
+    const h = near('h'), n = near('c'), hx = s.foe ? 300 : aside ? 400 : 640; s.hx = G.lerp(s.hx || hx, hx, Math.min(1, dt / 160)); s.rigs[0].base = s.gift ? 'win' : 'idle';
+    actor(s.hero, s.rigs[0], dt, s.hx + (s.foe ? h * 40 : 0), 590, 1, 1.5, talk('h'));
+    if (s.foe) { s.rigs[1].base = s.down ? 'rest' : 'idle'; actor(s.foe, s.rigs[1], dt, 975 - n * 40, 590, -1, 1.42, talk('c')); }
   }
   function drawVersus(dt) {
     const v = VS, city = G.CITIES[v.ci], out = (k) => 1 - Math.pow(1 - G.clamp(k, 0, 1), 4), a = out((v.t - 150) / 480), b = out((v.t - 620) / 420); v.t += dt; if (v.t > 1100) heat(v.enemy, 1, 1) && heat(hero, 0, 1); c.save();
