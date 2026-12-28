@@ -2,14 +2,16 @@
 (function (G) {
   let ac, noise, crowdGain; G.muted = false;
   function init() {
-    if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+    if (ac) { if (ac.state !== 'running') ac.resume().catch(() => {}); return; } // на iPhone после звонка или сворачивания бывает и 'interrupted'
     const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
     ac = new A(); noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
     const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const s = ac.createBufferSource(), f = ac.createBiquadFilter(); s.buffer = noise; s.loop = true; f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 0.6;
     crowdGain = ac.createGain(); crowdGain.gain.value = 0; s.connect(f).connect(crowdGain).connect(ac.destination); s.start();
   }
-  addEventListener('pointerdown', init); addEventListener('keydown', init);
+  for (const e of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(e, init); // касание пальцем разрешает звук только на отпускании
+  // Свернули игру на телефоне: толпа не должна шуметь в кармане
+  if (matchMedia('(pointer: coarse)').matches) document.addEventListener('visibilitychange', () => { if (ac) (document.hidden ? ac.suspend() : ac.resume()).catch(() => {}); });
   function tone(type, f0, f1, dur, vol, at = 0) { const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur); }
   function hiss(freq, dur, vol, type = 'bandpass', at = 0) { const t = ac.currentTime + at, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; f.type = type; f.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); s.connect(f).connect(g).connect(ac.destination); s.start(t, Math.random()); s.stop(t + dur); }
   const S = {

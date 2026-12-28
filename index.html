@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
 <title>Рёв Арены</title>
 <meta name="description" content="Пошаговая гладиаторская игра в браузере: шесть городов, полубоссы и чемпионы, рёв толпы и договор с Бездной под ареной.">
 <meta name="theme-color" content="#0c060b">
@@ -22,12 +22,14 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="view">
 <div id="stage">
   <canvas id="cv"></canvas>
   <div id="vig"></div>
   <div id="ui"></div>
   <div id="toast" role="status"></div>
   <button id="mute" title="Звук" aria-label="Звук"></button>
+</div>
 </div>
 <script src="js/data.js"></script>
 <script src="js/champs.js"></script>

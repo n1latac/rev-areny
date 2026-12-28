@@ -3,6 +3,9 @@
   const $ = (s) => document.querySelector(s), ui = $('#ui'), stage = $('#stage'), cv = $('#cv'), c = cv.getContext('2d');
   const KEY = 'rev-areny-save', esc = (s) => String(s).replace(/[&<>"']/g, (m) => '&#' + m.charCodeAt(0) + ';');
   let hero = null, screen = 'title', time = 0, V = null, preview = null, scale = 1;
+  // Телефон и планшет: крупная раскладка (.touch в style.css). touched: последнее нажатие было пальцем, а не мышью
+  const view = $('#view'), TOUCH = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && Math.min(window.screen.width, window.screen.height) < 600);
+  let side = false, touched = false, downAt = 0, naming = false, fitKey = '';
 
   // Чёткость холста: если кадры не успевают, снижаем её по ступеням
   const QUALITY = [2, 1.5, 1.25, 1]; let quality = 0, samples = [], calm = 0, best = 0, dens = 0;
@@ -18,12 +21,16 @@
     } else if (calm < 0) calm++; else calm = 0;
   }
   function fit() {
-    scale = Math.min(innerWidth / 1280, innerHeight / 720);
-    stage.style.transform = `scale(${scale}) translate(-50%,-50%)`;
+    if (naming) return; // открыта клавиатура: экран под ней не перестраиваем
+    // Меряем #view, а не innerWidth: Chrome на Android растягивает innerWidth под ширину сцены, и игра вылезала за экран
+    const w = view.clientWidth || innerWidth, h = view.clientHeight || innerHeight, up = TOUCH && h > w, turn = up && side; // side: телефон держат боком, а экран не поворачивается
+    scale = turn ? Math.min(h / 1280, w / 720) : Math.min(w / 1280, h / 720);
+    stage.style.transform = `${turn ? 'rotate(90deg) ' : ''}scale(${scale}) translate(-50%,-50%)`; view.classList.toggle('up', up && !side); view.classList.toggle('side', turn);
+    const key = [scale, quality, devicePixelRatio].join(); if (key === fitKey) return; fitKey = key;
     const d = Math.min(QUALITY[quality], Math.max(1, scale * (devicePixelRatio || 1))); cv.width = 1280 * d; cv.height = 720 * d; c.setTransform(d, 0, 0, d, 0, 0);
     dens = Math.max(dens, d); cv.qk = dens / d; // спрайты держат прежнюю плотность: смена чёткости не заставляет печь их заново посреди боя
   }
-  addEventListener('resize', fit); fit();
+  addEventListener('resize', fit); if (window.ResizeObserver) new ResizeObserver(fit).observe(view); fit();
 
   // Пергамент и железо в style.css это SVG-шум: видеокарта считала его заново при каждой перерисовке кнопки или шкалы.
   // Один раз превращаем их в картинки под текущую плотность экрана. Не вышло: остаётся исходный SVG, вид тот же.
@@ -94,11 +101,62 @@
 
   // Делегирование кликов: data-a="имя:аргумент"
   const on = {};
-  ui.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const [n, ...a] = b.dataset.a.split(':'); G.sfx('click'); on[n](...a); });
+  ui.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (touched && !b) { const t = e.target.closest('[title]'); if (t) toast(t.title); } if (!b || b.disabled || (touched && firstTap(b))) return; const [n, ...a] = b.dataset.a.split(':'); G.sfx('click'); on[n](...a); });
   const muteIc = () => ($('#mute').innerHTML = ic(G.muted ? 'mute' : 'sound')); muteIc();
   $('#mute').onclick = () => { G.muted = !G.muted; muteIc(); $('#mute').blur(); };
   const btn = (a, t, cls = '', dis = false) => `<button class="btn ${cls}" data-a="${a}" ${dis ? 'disabled' : ''}>${t}</button>`;
-  const show = (s, html) => { screen = s; stage.dataset.screen = s; ui.innerHTML = html; };
+  const show = (s, html) => { const p = TOUCH && stage.dataset.screen === s && ui.querySelector('.panel'), y = p ? p.scrollTop : 0; screen = s; stage.dataset.screen = s; ui.innerHTML = html; if (y) ui.querySelector('.panel').scrollTop = y; };
+
+  // ---------- Палец вместо мыши ----------
+  // Мышь примеряет вещь наведением и покупает одним нажатием. Палец первым нажатием примеряет, покупает кнопкой внизу (на ноутбуке с сенсором: вторым нажатием)
+  const PAID = ['buyW', 'buyA', 'buyT', 'buyS', 'buyP', 'up', 'ench']; let sel = null, help = false;
+  addEventListener('pointerdown', (e) => { touched = e.pointerType !== 'mouse'; downAt = performance.now(); }, true);
+  function firstTap(b) { // true: нажатие только показало, что это такое
+    const a = b.dataset.a, n = a.split(':')[0];
+    if (b.classList.contains('act') && b.tip && (help || performance.now() - downAt > 450)) { help = false; $('.acts').classList.remove('ask'); $('#tip').textContent = b.tip; return true; }
+    if (!PAID.includes(n) || b.closest('#buybar')) return false;
+    if (!$('#buybar') && sel === a) { sel = null; return false; }
+    sel = a; ui.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); if (b.wear) b.wear(); G.sfx('click');
+    if ($('#buybar')) $('#buybar').innerHTML = offer(b, a, n); else toast('Нажмите ещё раз, чтобы купить');
+    return true;
+  }
+  // Полоса покупки собирается из самой карточки: там уже есть имя, свойства, порог и цена
+  function offer(b, a, n) {
+    const q = (s) => b.querySelector(s), txt = (s) => (q(s) ? q(s).textContent.trim() : ''), k = a.split(':')[1], pr = q('.pr'), row = (t, info, label, dis) => `<div><b>${t}</b><p>${info.filter(Boolean).join('. ')}</p></div>${btn(a, label, 'gold', dis)}`;
+    if (n === 'up') return row('Заточка оружия', [G.weaponName(hero.weapon), 'Каждая заточка прибавляет урон'], b.innerHTML);
+    if (n === 'ench') return row('Чары: ' + G.ELEMENTS[k][0], [G.ELEMENTS[k][2], hero.weapon.el ? 'Прежние чары пропадут' : ''], 'Купить ' + q('.num').outerHTML);
+    if (n === 'buyP') return row('Лечебное зелье', ['Возвращает 40% здоровья', `У вас ${hero.potions} из 3`], 'Купить ' + pr.innerHTML);
+    const own = b.classList.contains('own'), lock = b.classList.contains('lock'), set = q('.set'), stat = [...(q('.ln') || b).childNodes].filter((x) => x.nodeType === 3).map((x) => x.data.trim()).join(' ');
+    const info = n === 'buyS' ? [G.SPELLS[k][3], 'Мана: ' + G.SPELLS[k][1]] : [stat, txt('.fxn'), lock && txt('.req'), q('.mark.two') && q('.mark.two').title, set && set.title];
+    return row(txt('b'), info, own || lock ? (pr ? pr.textContent : txt('.beat')) : pr.querySelector('.num') ? 'Купить ' + pr.innerHTML : pr.textContent, own || lock);
+  }
+  const buybar = () => { sel = null; return TOUCH ? '<div class="buybar" id="buybar"><p>Нажмите на вещь: здесь появятся её свойства и цена</p></div>' : ''; };
+  // Во весь экран и набок. Где браузер так не умеет (iPhone) или поворот запрещён, поворачиваем саму сцену
+  async function wide() {
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await window.screen.orientation.lock('landscape'); await new Promise((r) => setTimeout(r, 700)); } catch (e) { /* не умеет: повернём сцену сами */ }
+    side = view.clientHeight > view.clientWidth; fit(); if (screen === 'title') title();
+  }
+  on.full = () => { if (side) { side = false; fit(); title(); } else wide(); };
+  const fullBtn = () => (!TOUCH ? '' : side ? btn('full', 'Не поворачивать', 'alt sm fscr') : document.fullscreenEnabled && !document.fullscreenElement ? btn('full', 'Во весь экран', 'alt sm fscr') : '');
+  if (TOUCH) {
+    stage.classList.add('touch');
+    view.insertAdjacentHTML('beforeend', `<div id="turn"><p><b>Поверните телефон набок</b>Игра станет вдвое крупнее. Если экран не поворачивается, нажмите кнопку и держите телефон боком.</p><button class="btn gold">Играть боком</button></div>
+      <form id="namebox" hidden><label for="nm">Имя гладиатора</label><div><input id="nm" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"><button class="btn gold">Готово</button></div></form>`);
+    $('#turn .btn').onclick = wide;
+    // Имя вводим в отдельной строке вверху экрана: клавиатура её не закрывает и сцену не двигает
+    const box = $('#namebox'), nm = $('#nm'), close = () => { if (!naming) return; naming = false; box.hidden = true; if (draft) draft.name = nm.value; nm.blur(); scrollTo(0, 0); fit(); if (screen === 'create') create(); };
+    on.name = () => { naming = true; box.hidden = false; nm.value = draft.name; nm.focus({ preventScroll: true }); nm.select(); };
+    box.onsubmit = (e) => { e.preventDefault(); close(); }; nm.onblur = close; box.onclick = (e) => { if (e.target === box) close(); };
+    // В повёрнутой сцене браузер не понимает, куда листать: «вверх по листу» там значит «вправо по экрану»
+    let drag = null;
+    ui.addEventListener('pointerdown', (e) => { const p = e.target.closest('.panel'); drag = p && view.classList.contains('side') ? { p, x: e.clientX, y: p.scrollTop } : null; });
+    addEventListener('pointermove', (e) => { if (drag) drag.p.scrollTop = drag.y + (e.clientX - drag.x) / scale; });
+    for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { drag = null; });
+    document.addEventListener('fullscreenchange', () => { fit(); if (screen === 'title') title(); });
+    document.addEventListener('contextmenu', (e) => { if (e.target !== nm) e.preventDefault(); });
+    // Телефон может закрыть свёрнутую игру: розданные, но не подтверждённые очки тоже сохраняем
+    document.addEventListener('visibilitychange', () => { if (document.hidden && hero && screen === 'hero' && draft) try { localStorage.setItem(KEY, JSON.stringify(Object.assign({}, hero, { stats: draft.stats, points: draft.points }))); } catch (e) { /* приватный режим */ } });
+  }
 
   // ---------- Титул и создание ----------
   const knight = { look: { skin: '#e2a878', hair: 2, hairCol: '#8e2f1f', beard: 1 }, weapon: { type: 'sword', tier: 5, el: 'fire' }, armor: { head: 3, body: 0, arms: 4, legs: 3, shield: 5 }, stats: { str: 9 } }; // гладиатор: гребень, маника, пояс, скутум
@@ -122,13 +180,13 @@
   function title() {
     const s = load(); V = null; preview = null; SC = null; G.crowdNoise(0.004);
     show('title', `<div class="title">${logo()}<p>Ланиста купил тебя за чужой долг. Толпа уже делает ставки.</p>
-      <div class="col">${s ? btn('cont', `Продолжить: ${esc(s.name)}, ур. ${s.level}`, 'gold big') : ''}${btn('create', 'Новый гладиатор', s ? '' : 'big')}</div></div><small class="ver">${G.VERSION}</small>`);
+      <div class="col">${s ? btn('cont', `Продолжить: ${esc(s.name)}, ур. ${s.level}`, 'gold big') : ''}${btn('create', 'Новый гладиатор', s ? '' : 'big')}</div></div>${fullBtn()}<small class="ver">${G.VERSION}</small>`);
   }
   on.title = title;
   on.cont = () => { hero = load(); if (!hero) return title(); hero.pend ? afterWin() : town(); };
-  let draft;
+  let draft, part = 0; // part: на телефоне создание героя в два шага, облик и характеристики
   on.create = () => {
-    draft = { name: G.pick(G.NAMES), look: { skin: G.SKIN[1], hair: 1, hairCol: G.HAIR[0], beard: 0, scale: 1 }, stats: { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 }, points: 10, wt: 'sword' }; statSel = 'str';
+    draft = { name: G.pick(G.NAMES), look: { skin: G.SKIN[1], hair: 1, hairCol: G.HAIR[0], beard: 0, scale: 1 }, stats: { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 }, points: 10, wt: 'sword' }; statSel = 'str'; part = 0;
     create();
   };
   // Характеристики и оружие: у каждого класса своя (G.CLASS_STATS), пороги в G.NEED
@@ -160,7 +218,8 @@
   const ones = { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 };
   function create() {
     screen = 'create'; const fit = Math.max(...ALL.map((k) => G.skill(draft.stats, k))), L = draft.look, sw = (key, arr) => arr.map((x) => `<button class="sw ${L[key] === x ? 'on' : ''}" style="background:${x}" data-a="look:${key}:${x}" aria-label="${x}"></button>`).join('');
-    preview = { f: { look: L, armor: { head: 0, body: 0, arms: 0, legs: 1, shield: 0 }, weapon: { type: draft.wt, tier: 0 }, stats: draft.stats }, x: 235, y: 610, s: 1.75 };
+    preview = { f: { look: L, armor: { head: 0, body: 0, arms: 0, legs: 1, shield: 0 }, weapon: { type: draft.wt, tier: 0 }, stats: draft.stats }, x: TOUCH ? 195 : 235, y: 610, s: TOUCH ? 1.6 : 1.75 };
+    if (TOUCH) return createTouch(fit, sw);
     show('create', `<div class="panel newbie" style="left:466px;top:4px;width:800px"><h2>Новичок в лудусе</h2>
       <div class="row" style="margin:4px 0"><b>Имя</b><input id="nm" type="text" maxlength="16" value="${esc(draft.name)}"><b>Кожа</b>${sw('skin', G.SKIN)}</div>
       <div class="row" style="margin-bottom:4px">${btn('cyc:hair:5', 'Причёска', 'alt sm')}${btn('cyc:beard:3', 'Борода', 'alt sm')}<b>Волосы</b>${sw('hairCol', G.HAIR)}</div>
@@ -170,6 +229,15 @@
     ui.querySelectorAll('[data-wt]').forEach((e) => G.iconWeapon(e, { type: e.dataset.wt, tier: 0 }));
     $('#nm').oninput = (e) => (draft.name = e.target.value);
   }
+  function createTouch(fit, sw) {
+    const name = `<button class="namebtn" data-a="name"><small>Имя</small><b>${esc(draft.name) || 'Безымянный'}</b><u>изменить</u></button>`;
+    show('create', `<div class="panel newbie" style="left:392px;top:4px;width:876px;height:712px"><div class="row between"><h2>${part ? 'Характеристики' : 'Новичок в лудусе'}</h2>${part ? `<h3>Очков: ${draft.points}</h3>` : ''}</div>
+      ${part ? statRows(sheet(), ones, draft.points) : `<div class="row look">${name}${btn('cyc:hair:5', 'Причёска', 'alt sm')}${btn('cyc:beard:3', 'Борода', 'alt sm')}</div><div class="row look"><b>Кожа</b>${sw('skin', G.SKIN)}</div><div class="row look"><b>Волосы</b>${sw('hairCol', G.HAIR)}</div>
+      <div class="cards starters">${ALL.map((k) => `<button class="card arm ${draft.wt === k ? 'own' : ''}" data-a="wt:${k}"><canvas width="150" height="46" data-wt="${k}"></canvas><b>${G.WEAPONS[k].names[0]}</b><small class="fxn">${SKILL[k]}</small></button>`).join('')}</div>`}
+      <div class="row between foot">${part ? btn('part:0', 'Назад', 'alt') : btn('title', 'Назад', 'alt')}<span class="muted">${!part ? 'Облик и первое оружие' : draft.points ? 'Раздайте все очки' : 'Готов к песку'}</span>${part ? btn('born', 'На арену!', 'gold', draft.points > 0) : btn('part:1', 'Дальше', 'gold')}</div></div>`);
+    ui.querySelectorAll('[data-wt]').forEach((e) => G.iconWeapon(e, { type: e.dataset.wt, tier: 0 }));
+  }
+  on.part = (n) => { part = +n; create(); };
   on.look = (k, v) => { draft.look[k] = v; create(); };
   on.cyc = (k, n) => { draft.look[k] = (draft.look[k] + 1) % +n; create(); };
   on.wt = (k) => { draft.hand = true; draft.wt = k; create(); };
@@ -237,7 +305,7 @@
 
   // ---------- Лавки ----------
   let shopKind, tab, pageNo = 0, setId = null, tried = false, sure = null; // setId набор на вкладке «Наборы», tried он примерен целиком, sure слабое оружие ждёт второго нажатия
-  const PAGE = 12, myPage = () => { const i = G.WEAPONS[tab] ? rack().findIndex((id) => inHand(SW(id))) : shelf().indexOf(onBody(tab)); return i < 0 ? 0 : Math.floor(i / PAGE); };
+  const PAGE = TOUCH ? 6 : 12, myPage = () => { const i = G.WEAPONS[tab] ? rack().findIndex((id) => inHand(SW(id))) : shelf().indexOf(onBody(tab)); return i < 0 ? 0 : Math.floor(i / PAGE); };
   const openTab = (t) => { tab = t; tried = false; sure = null; pageNo = G.WEAPONS[t] || G.SLOTS[t] ? myPage() : 0; };
   on.shop = (k) => { shopKind = k; openTab(k === 'weapon' ? hero.weapon.type : k === 'armor' ? 'head' : ''); shop(); };
   on.tab = (t) => { openTab(t); shop(); };
@@ -337,7 +405,7 @@
   function shop() {
     // на примерке щита двуручное оружие ненадолго сменяет обычное, иначе щита не видно
     const dress = (f, slot) => (slot === 'shield' && G.isBig(f.weapon) ? Object.assign({}, f, { weapon: { type: f.weapon.type, tier: f.weapon.tier } }) : f), base = tab === 'set' && tried && G.SETS[setId] ? fullSet(setId) : dress(hero, tab);
-    preview = { f: base, x: 210, y: 610, s: 1.5 };
+    preview = TOUCH ? { f: base, x: 168, y: 560, s: 1.32 } : { f: base, x: 210, y: 610, s: 1.5 };
     let h = '';
     if (shopKind === 'weapon') {
       const w = hero.weapon, up = w.up || 0;
@@ -354,12 +422,13 @@
       h = `<h2>Алхимик</h2><div class="cards" style="grid-template-columns:1fr 1fr;margin-top:8px">${Object.keys(G.SPELLS).map((k) => { const s = G.SPELLS[k], own = hero.spells.includes(k), L = s[4] > hero.level; return `<button class="card ${own ? 'own' : L ? 'lock' : ''}" data-a="buyS:${k}"><div class="relic el-${k}">${ic(k)}</div><b>${s[0]}</b><br>${s[3]}.<br><span class="num mana">${ic('mp')}${s[1]}</span> ${own ? '<span class="pr">Изучено</span>' : L ? locked('Уровень ' + s[4]) : coins(price(60 + s[4] * 45))}</button>`; }).join('')}
       <button class="card" data-a="buyP"><div class="relic el-potion">${ic('potion')}</div><b>Лечебное зелье</b><br>Возвращает 40% здоровья. У вас: ${hero.potions} из 3<br><span class="pr">${gold(price(20 + hero.level * 6))}</span></button></div>`;
     }
-    show('shop', topbar(true) + `<div class="panel" style="left:410px;top:72px;width:850px;height:636px;padding:${shopKind === 'weapon' ? '4px 12px 0' : shopKind === 'armor' ? '4px 22px 0' : '14px 22px'}">${h}</div>`);
+    show('shop', topbar(true) + `<div class="panel" style="left:410px;top:72px;width:850px;height:636px;padding:${shopKind === 'weapon' ? '4px 12px 0' : shopKind === 'armor' ? '4px 22px 0' : '14px 22px'}">${h}</div>` + buybar());
     ui.querySelectorAll('[data-ic]').forEach((e) => { const [k, a, b] = e.dataset.ic.split('|'), T = G.TROPHIES[a]; k === 't' ? (T.slot === 'weapon' ? G.iconWeapon(e, TW(a)) : G.iconArmor(e, T.slot, a, T.slot === 'shield' ? 0.59 : 0.7)) : k === 'w' ? G.iconWeapon(e, SW(a)) : G.iconArmor(e, a, G.garb(b) || G.wearOf(b) ? b : +b, (a === 'shield' ? 0.69 : 0.8) * (e.height < 80 ? 0.8 : 1)); });
     ui.querySelectorAll('[data-pv]').forEach((e) => { // примерка при наведении
       const [k, a, b] = e.dataset.pv.split('|'), T = G.TROPHIES[a], slot = k === 'a' ? a : k === 't' ? T.slot : 'weapon';
-      e.onpointerenter = () => preview && (preview.f = dress(Object.assign({}, hero, k === 'w' ? { weapon: SW(a) } : k === 'a' ? G.dressed(hero, a, b) : slot === 'weapon' ? { weapon: TW(a) } : { armor: Object.assign({}, hero.armor, { [slot]: T.tier }), worn: Object.assign({}, hero.worn, { [slot]: a }) }), slot));
-      e.onpointerleave = () => preview && (preview.f = base);
+      e.wear = () => preview && (preview.f = dress(Object.assign({}, hero, k === 'w' ? { weapon: SW(a) } : k === 'a' ? G.dressed(hero, a, b) : slot === 'weapon' ? { weapon: TW(a) } : { armor: Object.assign({}, hero.armor, { [slot]: T.tier }), worn: Object.assign({}, hero.worn, { [slot]: a }) }), slot));
+      e.onpointerenter = (x) => x.pointerType === 'mouse' && e.wear();
+      e.onpointerleave = (x) => x.pointerType === 'mouse' && preview && (preview.f = base);
     });
   }
   const partOk = (s, slot) => { const n = G.partNeed(hero, s, slot); if (n) toast(n.lvl ? 'Нужен уровень ' + n.lvl : 'Привезут в город: ' + G.CITIES[n.city].name); return !n; };
@@ -459,9 +528,11 @@
       const A = G.ACTIONS[a], cost = b.cost(0, a), ok = b.can(0, a), h = A.base ? b.hit(0, a) : a === 'ult' || (A.spell && a !== 'heal') ? 100 : 0, n = a === 'jav' ? f.jav : a === 'potion' ? f.potions : 0;
       return `<button class="act ${a === 'ult' ? 'ult' : ''} ${A.spell ? 'spell' : ''} ${ok ? '' : 'off'} k-${a}" data-a="do:${a}" data-t="${a}" ${ok ? '' : 'aria-disabled="true"'}><kbd>${KEYS[a][0]}</kbd>${ic(a, 'ic')}<span class="an">${a === 'ult' ? 'Рёв толпы' : A.name}${n ? ` ×${n}` : ''}</span><span class="af"><span class="${A.mp ? 'mana' : 'stam'}">${A.mp || cost ? ic(A.mp ? 'mp' : 'st') + (A.mp || cost) : '<small>даром</small>'}</span>${h ? `<b class="${h >= 75 ? 'hi' : h >= 50 ? 'mid' : 'lo'}">${h}%</b>` : ''}</span></button>`;
     };
-    el.innerHTML = `<div class="tip" id="tip">${tipDefault()}</div><div class="acts ${V.busy ? 'wait' : ''}">${list.map(one).join('')}${f.spells.length ? `<div class="spells n${f.spells.length}">${f.spells.map(one).join('')}</div>` : ''}<button class="act quit" data-a="quit" data-t="quit"><kbd>Esc</kbd>${ic('yield', 'ic')}<span class="an">Сдаться</span></button></div>`;
-    el.querySelectorAll('[data-t]').forEach((x) => { const a = x.dataset.t, t = a === 'quit' ? 'Поднять палец и просить пощады. Считается поражением.' : (b.can(0, a) ? '' : why(a) + '. ') + (DESC[a] || G.SPELLS[a][3] + (a === 'heal' ? '' : '. Два раза подряд вдвое слабее')); x.onpointerenter = x.onfocus = () => $('#tip') && ($('#tip').textContent = t); x.onpointerleave = x.onblur = () => $('#tip') && V && ($('#tip').textContent = tipDefault()); });
+    el.innerHTML = `<div class="tip" id="tip">${tipDefault()}</div><div class="acts ${V.busy ? 'wait' : ''}">${list.map(one).join('')}${f.spells.length ? `<div class="spells n${f.spells.length}">${f.spells.map(one).join('')}</div>` : ''}<button class="act quit" data-a="quit" data-t="quit"><kbd>Esc</kbd>${ic('yield', 'ic')}<span class="an">Сдаться</span></button>${TOUCH ? '<button class="act help" data-a="help"><span class="ic">?</span><span class="an">Что это</span></button>' : ''}</div>`; help = false;
+    if (TOUCH) { const n = Math.max(5, Math.ceil((V.list.length + 2) / 2)), p = el.querySelector('.acts'); p.style.setProperty('--n', n); p.classList.toggle('many', n > 7); }
+    el.querySelectorAll('[data-t]').forEach((x) => { const a = x.dataset.t, t = a === 'quit' ? 'Поднять палец и просить пощады. Считается поражением.' : (b.can(0, a) ? '' : why(a) + '. ') + (DESC[a] || G.SPELLS[a][3] + (a === 'heal' ? '' : '. Два раза подряд вдвое слабее')); x.tip = t; x.onpointerenter = x.onfocus = () => $('#tip') && ($('#tip').textContent = t); x.onpointerleave = x.onblur = () => $('#tip') && V && ($('#tip').textContent = tipDefault()); });
   }
+  on.help = () => { help = !help; $('.acts').classList.toggle('ask', help); $('#tip').textContent = help ? 'Нажмите на действие, и здесь появится, что оно делает' : tipDefault(); };
   // ---------- Сдача ----------
   const pause = (v, p) => { v.paused = p; if (!p) v.held.splice(0).forEach((f) => hold(v, f)); };
   on.quit = () => {
