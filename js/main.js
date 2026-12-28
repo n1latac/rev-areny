@@ -114,9 +114,26 @@
     ui.insertAdjacentHTML('beforeend', `<div class="veil" id="ask"><div class="panel center" role="dialog" aria-modal="true" aria-label="${title}" style="width:${w}px;top:330px"><h2>${title}</h2>${html}<div class="row" style="justify-content:center">${buttons}</div></div></div>`);
     $('#ask .btn').focus({ preventScroll: true });
   }
+  // ---------- Пояснения: data-note="текст" ----------
+  // Мышь видит их наведением, палец касанием (второе касание убирает), клавиатура фокусом
+  const noteBox = document.createElement('div'); noteBox.id = 'note'; noteBox.setAttribute('role', 'tooltip'); stage.append(noteBox);
+  let noteEl = null, noteT;
+  const noted = (text) => `data-note="${esc(text)}" tabindex="0"`;
+  function note(el) {
+    clearTimeout(noteT); noteEl = el; if (!el) return noteBox.classList.remove('on'); noteBox.textContent = el.dataset.note;
+    // Место на экране переводим в точки сцены: она уменьшена, а на телефоне бывает и повёрнута
+    const r = el.getBoundingClientRect(), v = view.getBoundingClientRect(), turn = view.classList.contains('side'), a = (r.left + r.right - v.left - v.right) / 2 / scale, b = (r.top + r.bottom - v.top - v.bottom) / 2 / scale;
+    const x = 640 + (turn ? b : a), y = 360 + (turn ? -a : b), h = (turn ? r.width : r.height) / scale / 2, w = noteBox.offsetWidth, t = noteBox.offsetHeight, low = y + h + 8 + t < 712;
+    noteBox.style.left = G.clamp(x - w / 2, 8, 1272 - w) + 'px'; noteBox.style.top = (low ? y + h + 8 : y - h - 8 - t) + 'px'; noteBox.classList.add('on');
+    if (touched) noteT = setTimeout(() => note(null), 7000);
+  }
+  const noteAt = (e) => e.target.closest && e.target.closest('[data-note]');
+  ui.addEventListener('pointerover', (e) => { if (e.pointerType === 'mouse') { const n = noteAt(e); if (n !== noteEl) note(n); } }); ui.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') note(null); });
+  ui.addEventListener('focusin', (e) => { if (!touched && e.target.dataset.note && e.target.matches(':focus-visible')) note(e.target); }); ui.addEventListener('focusout', () => { if (!touched) note(null); });
+  addEventListener('click', (e) => { if (touched) { const n = noteAt(e); note(n && n !== noteEl ? n : null); } }, true);
   // Музыка: титул и сцены, город и лавки, бой, бой с боссом
   const tune4 = (s) => { const e = s === 'battle' ? V.enemy : null; G.music(e ? (e.champ || e.semi ? 'boss' : 'fight') : s === 'versus' ? 'boss' : ['title', 'scene', 'choice', 'spoil', 'relic'].includes(s) ? 'myth' : 'town', hero && s !== 'title' && s !== 'create' ? (e ? V.ci : hero.city) : 0); };
-  const show = (s, html) => { const p = TOUCH && stage.dataset.screen === s && ui.querySelector('.panel'), y = p ? p.scrollTop : 0; screen = s; stage.dataset.screen = s; tune4(s); ui.innerHTML = html; if (y) ui.querySelector('.panel').scrollTop = y; };
+  const show = (s, html) => { note(null); const p = TOUCH && stage.dataset.screen === s && ui.querySelector('.panel'), y = p ? p.scrollTop : 0; screen = s; stage.dataset.screen = s; tune4(s); ui.innerHTML = html; if (y) ui.querySelector('.panel').scrollTop = y; };
 
   // ---------- Палец вместо мыши ----------
   // Покупка всегда в два шага: нажатие на вещь только выбирает её, покупает отдельная кнопка в полосе #buybar. Мышь вдобавок примеряет и сравнивает наведением
@@ -493,6 +510,12 @@
   on.ench = (e) => { if (pay(price(G.enchantPrice(hero.weapon)))) { hero.weapon.el = e; save(); G.sfx('magic'); shop(); } };
 
   // ---------- Доска контрактов ----------
+  // Черты и реликвии врага: те же правила, что у реликвий героя (has в js/logic.js), но сказано про врага
+  const TRAIT = {
+    vamp: 'Лечится, когда бьёт: возвращает себе 12% урона, нанесённого оружием.', thorns: 'Бьёте вблизи и раните себя: 20% вашего урона возвращается вам. Дротики и чары безопасны.', rage: 'Когда у него меньше 35% здоровья, бьёт на 40% сильнее. Не давайте ему долго жить раненым.',
+    iron: 'Броня берёт на себя 90% урона вместо 70%. Сначала придётся сбить броню.', wind: 'Ходит и прыгает на клетку дальше обычного.', sly: 'Вы не увидите, что он собирается сделать. Чаще вставайте в стойку.', eye: 'Чаще бьёт критически: шанс выше на 12%.',
+    phoenix: 'Один раз за бой встаёт после гибели, и у него снова 35% здоровья.', mirror: 'В стойке отвечает ударом на любой ваш удар вблизи, а не только на мощный. Стойку ломает пинок.', boot: 'Его пинок отбрасывает на клетку дальше и бьёт вдвое сильнее.', lotus: 'Каждый ход получает на 6 маны больше и чаще колдует.', quiver: 'Носит на 3 дротика больше.',
+  };
   let offers;
   const spoils = (ci, from) => { const l = G.trophyIds(ci, from).filter((k) => !hero.trophies.includes(k)); return l.length ? `<br><small class="fxn">Победа откроет в лавке: ${l.map((k) => G.TROPHIES[k].name).join(', ')}</small>` : ''; };
   on.board = () => {
@@ -501,7 +524,7 @@
     const ci = hero.city; offers = champ ? [G.makeChampion(hero.city, up)] : semi ? [G.makeSemi(hero.city, up)] : G.makeOffers(hero);
     if (hero.story.ending === 'free' && !champ) offers.forEach((e) => (e.look.corrupt = 0)); // договора нет, порча ушла
     show('board', topbar(true) + `<div class="panel center" style="width:${one ? 560 : 1080}px;top:390px"><h2>${champ ? 'Главный бой игр' : semi ? 'Последний заслон' : 'Афиша боёв'}</h2><p class="muted" style="margin:4px 0 10px">${G.CITIES[hero.city].note}</p>
-      <div class="cards" style="grid-template-columns:repeat(${offers.length},1fr)">${offers.map((e, i) => `<div class="card poster"><canvas width="300" height="270" data-op="${i}"></canvas><h3>${e.name}</h3>${one ? `${semi ? `<b class="risk r2">Полубосс, ${e.school}</b><br>` : ''}<i>«${e.say}»</i><br>` : `<b class="risk r${i}">${e.far ? `Гость арены: ${e.school}<br>` : ['Лёгкий', 'Равный', 'Опасный'][i]}</b> `}Уровень ${e.level} <span class="num hp">${ic('hp')}${e.maxHp}</span> <span class="num ar">${ic('ar')}${e.maxAr}</span><br>${e.relics.map((r) => `<span class="tag">${G.TRAITS[r] || G.RELICS[r][0]}</span>`).join('') || '<span class="muted">Боец без причуд</span>'}<br><span class="pr">${gold(e.gold)} ${exp(e.xp)}</span>${one ? spoils(ci, champ ? 'champ' : 'semi') : ''}<br>${btn('fight:' + i, 'На песок!', 'sm')}</div>`).join('')}</div></div>`);
+      <div class="cards" style="grid-template-columns:repeat(${offers.length},1fr)">${offers.map((e, i) => `<div class="card poster"><canvas width="300" height="270" data-op="${i}"></canvas><h3>${e.name}</h3>${one ? `${semi ? `<b class="risk r2">Полубосс, ${e.school}</b><br>` : ''}<i>«${e.say}»</i><br>` : `<b class="risk r${i}">${e.far ? `Гость арены: ${e.school}<br>` : ['Лёгкий', 'Равный', 'Опасный'][i]}</b> `}Уровень ${e.level} <span class="num hp">${ic('hp')}${e.maxHp}</span> <span class="num ar">${ic('ar')}${e.maxAr}</span><br>${e.relics.map((r) => `<span class="tag" ${noted(TRAIT[r] || G.RELICS[r][2])}>${G.TRAITS[r] || G.RELICS[r][0]}</span>`).join('') || '<span class="muted">Боец без причуд</span>'}<br><span class="pr">${gold(e.gold)} ${exp(e.xp)}</span>${one ? spoils(ci, champ ? 'champ' : 'semi') : ''}<br>${btn('fight:' + i, 'На песок!', 'sm')}</div>`).join('')}</div></div>`);
     ui.querySelectorAll('[data-op]').forEach((k) => G.drawFighter(k.getContext('2d'), G.bare(offers[k.dataset.op]), G.POSES.idle, { x: 158, y: 256, scale: one ? 0.78 : 0.85, dir: -1 }));
     setTimeout(() => { if (screen !== 'board') return; wc.canvas.qk = cv.qk; const m = c.getTransform(); wc.setTransform(m.a, 0, 0, m.d, 0, 0); G.drawArena(wc, ci, time, 0); }, 120); // арена печётся, пока игрок читает афишу
   };
@@ -522,7 +545,7 @@
   };
   function startFight(enemy) {
     preview = null; SC = null; const b = new G.Battle(hero, enemy, G.CITIES[hero.city]);
-    V = { b, enemy, ci: hero.city, act: [0, 1].map((w) => ({ rig: new G.Rig(), x: G.cellX(b.f[w].pos), dir: w ? -1 : 1, walk: 0, mood: null, flash: 0 })), snap: b.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: false, fx: [] })), crowd: b.crowd, parts: [], fl: [], shots: [], shake: 0, slow: 1, zones: null, busy: true, banner: null, dead: false, paused: false, held: [] };
+    V = { b, enemy, ci: hero.city, act: [0, 1].map((w) => ({ rig: new G.Rig(), x: G.cellX(b.f[w].pos), dir: w ? -1 : 1, walk: 0, mood: null, flash: 0 })), snap: b.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: false, fx: [], left: {} })), crowd: b.crowd, parts: [], fl: [], shots: [], shake: 0, slow: 1, zones: null, busy: true, banner: null, dead: false, paused: false, held: [] };
     const line = (k, cls, n) => `<div class="bar ${cls}" title="${n}">${ic(k)}<div><s class="${k}"></s><i class="${k}"></i><em></em></div></div>`;
     const hud = (w, f) => `<div class="hud ${w ? 'r' : 'l'}" id="h${w}"><div class="nm"><span class="seal">${f.level}</span><span>${esc(f.name)}</span></div>${line('hp', '', 'Здоровье')}<div class="thin">${line('ar', 's', 'Броня')}${line('st', 's', 'Силы')}${f.spells.length ? line('mp', 's', 'Мана') : ''}</div><div class="fx"></div></div>`;
     show('battle', hud(0, b.f[0]) + hud(1, b.f[1]) + `<div class="crowd"><span>Рёв толпы</span><div class="maw">${ic('ult')}<div class="bar"><div><i></i><em></em></div></div></div></div><div id="acts"></div>`);
@@ -532,12 +555,23 @@
     run(V);
   }
   const FXI = { burn: ['fireball', 'Горит'], poison: ['poison', 'Отравлен'], bleed: ['bleed', 'Кровотечение'], weak: ['weak', 'Сбит прицел'], hold: ['st', 'Упёрся'], snare: ['weak', 'Опутан'], stun: ['stun', 'Оглушён'] };
+  // Что значит состояние. Числа из правил боя: strike, damage, endRound в js/logic.js. w: 0 герой, 1 враг
+  const turns = (n) => (n === 1 ? 'Остался 1 ход' : `Осталось ходов: ${n}`);
+  function fxNote(k, w, x) {
+    const h = w ? 'враг' : 'вы';
+    return { burn: () => `Огонь: ${x.d} урона в конце каждого хода, часть берёт на себя броня. ${turns(x.n)}.`, poison: () => `Яд: ${x.d} урона в конце каждого хода, броня не спасает. ${turns(x.n)}.`, bleed: () => `Рана: ${x.d} урона в конце каждого хода, броня не спасает. ${turns(x.n)}.`,
+      weak: () => `${w ? 'Враг попадает реже' : 'Вы попадаете реже'}: точность ударов ниже на 15%. ${turns(x.n)}.`, hold: () => `${w ? 'Врага' : 'Вас'} недавно отбросило, и теперь ${h} крепко стоит${w ? '' : 'е'} на ногах: снова отбросить не получится. ${turns(x.n)}.`,
+      snare: () => `${w ? 'Враг' : 'Вы'} в сети: с места не сойти, удары достают только вблизи. ${turns(x.n)}.`, stun: () => `${w ? 'Враг пропустит' : 'Вы пропустите'} следующий ход.`,
+      guard: () => `Обычный удар по стойке слабее на 60%, мощный на 80%, и на мощный ${w ? 'враг ответит' : 'вы ответите'} ударом. Пинок ломает стойку и оглушает.${w ? ' Рёв толпы бьёт в полную силу.' : ''} Держится до ${w ? 'его' : 'вашего'} следующего хода.` }[k]();
+  }
   function hudSync() {
     if (!V || screen !== 'battle') return;
     for (const w of [0, 1]) {
       const h = $('#h' + w), s = V.snap[w], f = V.b.f[w], put = (k, v, m) => { const i = h.querySelector('i.' + k); if (i) { i.style.transform = i.previousElementSibling.style.transform = `scaleX(${m ? v / m : 0})`; i.nextElementSibling.textContent = `${Math.round(v)} / ${m}`; } };
       put('hp', s.hp, f.maxHp); put('ar', s.ar, f.maxAr); put('st', s.st, f.maxSt); put('mp', s.mp, f.maxMp);
-      h.querySelector('.fx').innerHTML = s.fx.map((k) => `<span class="${k}">${ic(FXI[k][0])}${FXI[k][1]}</span>`).join('') + (s.guard ? `<span class="grd">${ic('guard')}В стойке</span>` : ''); h.classList.toggle('low', s.hp > 0 && s.hp < f.maxHp * 0.3);
+      const chip = (k, icon, name, n) => `<span class="${k === 'guard' ? 'grd' : k}" data-k="${k}" ${noted(fxNote(k, w, (s.left || {})[k]))} aria-label="${name}">${ic(icon)}<b>${name}</b>${n ? `<i>${n}</i>` : ''}</span>`, box = h.querySelector('.fx'), html = s.fx.map((k) => chip(k, ...FXI[k], k === 'stun' ? 0 : s.left[k].n)).join('') + (s.guard ? chip('guard', 'guard', 'В стойке', 0) : '');
+      if (box.html !== html) { const k = noteEl && box.contains(noteEl) && noteEl.dataset.k; box.html = html; box.innerHTML = html; box.classList.toggle('many', s.fx.length + (s.guard ? 1 : 0) > 3); if (k) note(box.querySelector(`[data-k=${k}]`)); }
+      h.classList.toggle('low', s.hp > 0 && s.hp < f.maxHp * 0.3);
     }
     const k = $('.crowd'); k.classList.toggle('full', V.crowd >= 100); k.querySelector('.bar i').style.transform = `scaleX(${V.crowd / 100})`; k.querySelector('em').textContent = V.crowd >= 100 ? 'Удар готов!' : Math.round(V.crowd) + '%';
   }
@@ -666,7 +700,7 @@
       if (e.t !== 'knock' && e.t !== 'move' && sync) done();
       if (A && !A.moodT) A.mood = null;
     }
-    const s = v.b.f; v.snap = s.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: f.guard, fx: Object.keys(f.fx) })); v.crowd = v.b.crowd; hudSync();
+    const s = v.b.f; v.snap = s.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: f.guard, fx: Object.keys(f.fx), left: G.fxLeft(f) })); v.crowd = v.b.crowd; hudSync();
   }
 
   // ---------- Итоги ----------

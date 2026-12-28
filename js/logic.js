@@ -247,6 +247,8 @@
   const SWING = ['jump', 'quick', 'normal', 'power', 'ult']; // удары самим оружием: их меняет большое оружие
   const MAXC = 10;
 
+  // Для подсказок: сколько ходов осталось состоянию и сколько урона оно наносит за ход
+  G.fxLeft = (f) => { const o = {}; for (const k in f.fx) o[k] = { n: f.fx[k].n || 1, d: f.fx[k].d ? Math.max(1, Math.round(f.fx[k].d)) : 0 }; return o; };
   class Battle {
     constructor(hero, enemy, city) {
       const prep = (f, pos, dir) => {
@@ -288,7 +290,7 @@
       return Math.round(clamp(G.hitRaw(A.stats, D.stats, a) - (A.fx.weak ? 15 : 0) + A.tx.acc - D.tx.dodge, 10, 97));
     }
     push(t, o) {
-      const s = this.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: f.guard, fx: Object.keys(f.fx) }));
+      const s = this.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: f.guard, fx: Object.keys(f.fx), left: G.fxLeft(f) }));
       this.ev.push(Object.assign({ t, snap: s, crowdNow: this.crowd }, o));
     }
     cheer(n) {
