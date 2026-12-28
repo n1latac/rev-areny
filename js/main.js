@@ -103,11 +103,17 @@
   // Делегирование кликов: data-a="имя:аргумент"
   const on = {};
   // Звук нажатия по смыслу кнопки: удар в щит, дверь, пергамент. Пустая строка: у действия свой звук
-  const TAP = { fight: 'start', born: 'start', create: 'start', cont: 'start', do: 'tap', town: 'door', shop: 'door', hero: 'door', board: 'door', title: 'door', tab: 'leaf', page: 'leaf', set: 'leaf', mySet: 'leaf', rumor: 'leaf', next: 'leaf', skip: 'leaf', part: 'leaf', pick: 'leaf', tryOn: 'pick', wt: 'pick', relic: 'heal', buyW: '', buyA: '', buyT: '', buyS: '', buyP: '', up: '', ench: '', respecYes: '', mercy: '', yield: '' };
+  const TAP = { fight: 'start', born: 'start', bornYes: 'start', create: 'start', cont: 'start', do: 'tap', town: 'door', shop: 'door', hero: 'door', board: 'door', title: 'door', tab: 'leaf', page: 'leaf', set: 'leaf', mySet: 'leaf', rumor: 'leaf', next: 'leaf', skip: 'leaf', part: 'leaf', pick: 'leaf', tryOn: 'pick', wt: 'pick', relic: 'heal', buyW: '', buyA: '', buyT: '', buyS: '', buyP: '', up: '', ench: '', respecYes: '', mercy: '', yield: '' };
   ui.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (touched && !b) { const t = e.target.closest('[title]'); if (t) toast(t.title); } if (!b || b.disabled || (touched && firstTap(b))) return; const [n, ...a] = b.dataset.a.split(':'), s = n === 'st' ? (a[1] > 0 ? 'up' : 'down') : TAP[n] === undefined ? 'click' : TAP[n]; if (s) G.sfx(s); on[n](...a); });
   const muteIc = () => { const m = $('#mute'); m.innerHTML = ic(['sound', 'nomus', 'mute'][G.sound]); m.title = ['Звук и музыка', 'Звук без музыки', 'Звук выключен'][G.sound]; m.setAttribute('aria-label', m.title); }; muteIc();
   $('#mute').onclick = () => { G.setSound((G.sound + 1) % 3); muteIc(); G.sfx('click'); toast($('#mute').title); $('#mute').blur(); };
   const btn = (a, t, cls = '', dis = false) => `<button class="btn ${cls}" data-a="${a}" ${dis ? 'disabled' : ''}>${t}</button>`;
+  // Вопрос поверх экрана: первая кнопка безопасная, она же в фокусе. Пока он открыт, до кнопок под ним не добраться
+  function ask(title, html, buttons, w = 560) {
+    if ($('#ask')) return; for (const x of ui.children) x.inert = true;
+    ui.insertAdjacentHTML('beforeend', `<div class="veil" id="ask"><div class="panel center" role="dialog" aria-modal="true" aria-label="${title}" style="width:${w}px;top:330px"><h2>${title}</h2>${html}<div class="row" style="justify-content:center">${buttons}</div></div></div>`);
+    $('#ask .btn').focus({ preventScroll: true });
+  }
   // Музыка: титул и сцены, город и лавки, бой, бой с боссом
   const tune4 = (s) => { const e = s === 'battle' ? V.enemy : null; G.music(e ? (e.champ || e.semi ? 'boss' : 'fight') : s === 'versus' ? 'boss' : ['title', 'scene', 'choice', 'spoil', 'relic'].includes(s) ? 'myth' : 'town', hero && s !== 'title' && s !== 'create' ? (e ? V.ci : hero.city) : 0); };
   const show = (s, html) => { const p = TOUCH && stage.dataset.screen === s && ui.querySelector('.panel'), y = p ? p.scrollTop : 0; screen = s; stage.dataset.screen = s; tune4(s); ui.innerHTML = html; if (y) ui.querySelector('.panel').scrollTop = y; };
@@ -247,7 +253,12 @@
   on.cyc = (k, n) => { draft.look[k] = (draft.look[k] + 1) % +n; create(); };
   on.wt = (k) => { draft.hand = true; draft.wt = k; create(); };
   on.st = (k, d) => { d = +d; statSel = k; draft.stats[k] += d; draft.points -= d; if (screen !== 'create') return heroScreen(); if (!draft.hand) { const sk = (t) => G.skill(draft.stats, t), b = Math.max(...ALL.map(sk)); if (sk(draft.wt) < b) draft.wt = ALL.find((t) => sk(t) === b); } create(); }; // первое оружие идёт за характеристиками, пока игрок не выбрал его сам
-  on.born = () => { hero = G.newHero(draft.name.trim() || 'Безымянный', draft.look, draft.stats, draft.wt); hero.story = {}; save(); scene(ST.intro, () => { town(); }, { art: 'intro' }); };
+  // Сохранение одно: старого героя заменяем только после явного согласия
+  on.born = () => {
+    const s = load(); if (!s) return on.bornYes();
+    ask('Заменить старого героя?', `<p>Сейчас сохранён боец <b>${esc(s.name)}, уровень ${s.level}</b>. Новый займёт его место, и вернуть старого будет нельзя.</p>`, btn('cont', 'Играть старым', 'gold') + btn('bornYes', 'Заменить новым'));
+  };
+  on.bornYes = () => { hero = G.newHero(draft.name.trim() || 'Безымянный', draft.look, draft.stats, draft.wt); hero.story = {}; save(); scene(ST.intro, () => { town(); }, { art: 'intro' }); };
 
   // ---------- Сюжетные сцены ----------
   const ST = G.STORY; let SC = null, VS = null;
@@ -546,7 +557,7 @@
     ui.insertAdjacentHTML('beforeend', `<div class="veil" id="ask"><div class="panel center" role="dialog" aria-label="Сдаться?" style="width:520px;top:330px"><h2>Просить пощады?</h2><p>Поднять палец значит проиграть бой: лекарь возьмёт ${loss} монет, толпа возьмёт остальное достоинство.</p><div class="row" style="justify-content:center">${btn('stay', 'Драться дальше', 'gold')}${btn('yield', 'Сдаться')}</div></div></div>`);
     $('#ask .btn').focus({ preventScroll: true });
   };
-  on.stay = () => { const a = $('#ask'); if (a) a.remove(); if (V) pause(V, false); };
+  on.stay = () => { const a = $('#ask'); if (a) a.remove(); for (const x of ui.children) x.inert = false; if (V) pause(V, false); };
   on.yield = () => {
     const v = V, a = $('#ask'); if (a) a.remove(); if (!v || v.dead || v.b.over) return;
     v.dead = true; v.paused = false; v.held = []; v.busy = true; v.b.over = 'lose'; v.shots = []; v.zones = null; v.slow = 1; $('#acts').innerHTML = '';
@@ -573,7 +584,7 @@
     else if (screen === 'battle' && V) {
       if (esc) return hit(V.paused ? on.stay : on.quit);
       const code = e.code.replace('Numpad', 'Digit'), a = !V.busy && !V.paused && V.list && V.list.find((k) => KEYS[k][1] === code); if (a) hit(() => { G.sfx('tap'); on.do(a); });
-    } else if (esc && ['hero', 'shop', 'board'].includes(screen)) hit($('#ask') ? on.stay : on.town);
+    } else if (esc && screen === 'create') { if ($('#ask')) hit(on.stay); } else if (esc && ['hero', 'shop', 'board'].includes(screen)) hit($('#ask') ? on.stay : on.town);
   });
 
   async function run(v) {
