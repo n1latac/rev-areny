@@ -226,3 +226,7 @@ i.hp { background: linear-gradient(#ff6a5a, #c01d2e 35%, #6f0a1c); } i.ar { back
 [data-note] { position: relative; cursor: help; } [data-note]:focus-visible { outline: 3px solid #ffcf5a; outline-offset: 2px; } [data-note]::after { content: ''; position: absolute; inset: -5px -3px; } .touch [data-note]::after { inset: -16px -4px; }
 .tag[data-note] { border-bottom: 2px dotted #e9b04a; } .tag[data-note]:hover, .fx span:hover { filter: brightness(1.35); }
 .fx b { font-weight: 700; } .fx i { font-style: normal; color: #ffcf5a; } .fx.many b { display: none; }
+
+/* ---------- Итоги победы ---------- */
+.news { display: grid; gap: 6px; margin: 8px 0 14px; max-height: 330px; overflow: auto; } .news > div { display: flex; align-items: center; gap: 12px; padding: 6px 10px; text-align: left; background: rgba(90,45,15,.16); border: 1px solid rgba(90,45,15,.4); border-radius: 4px; } .news .i { width: 30px; height: 30px; color: var(--red); --cut: #e6cd98; } .news span { flex: 1; line-height: 1.2; } .news small { display: block; font-size: 14.5px; color: #5a2c16; } .news .btn { flex: none; }
+.touch[data-screen=recap] .panel { width: 1000px !important; } .touch .news { max-height: none; font-size: 22px; } .touch .news small { font-size: 19px; }

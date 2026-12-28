@@ -53,7 +53,7 @@
     if (!h || !h.story) { if (!h || !h.stats) return null; h.story = {}; for (let i = 0; i < 6; i++) if (h.champion ? i < 5 : i < h.city) for (const k of 'ebw') h.story[k + i] = 1; if (h.champion) h.story.e5 = 1; }
     return G.migrateTrophies(h);
   }
-  let tt; const toast = (s) => { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 1900); };
+  let tt; const toast = (s) => { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), Math.max(1900, s.length * 75)); };
 
   // ---------- Иконки: сетка 32×32, цвет от текста, прорези цветом --cut ----------
   const DISP = "'PT Serif Caption', 'PT Serif', 'Palatino Linotype', Georgia, serif", CUT = 'var(--cut, #1b1118)';
@@ -103,7 +103,7 @@
   // Делегирование кликов: data-a="имя:аргумент"
   const on = {};
   // Звук нажатия по смыслу кнопки: удар в щит, дверь, пергамент. Пустая строка: у действия свой звук
-  const TAP = { fight: 'start', born: 'start', bornYes: 'start', create: 'start', cont: 'start', do: 'tap', town: 'door', shop: 'door', hero: 'door', board: 'door', title: 'door', tab: 'leaf', page: 'leaf', set: 'leaf', mySet: 'leaf', rumor: 'leaf', next: 'leaf', skip: 'leaf', part: 'leaf', pick: 'leaf', tryOn: 'pick', wt: 'pick', relic: 'heal', buyW: '', buyA: '', buyT: '', buyS: '', buyP: '', up: '', ench: '', respecYes: '', mercy: '', yield: '' };
+  const TAP = { fight: 'start', born: 'start', bornYes: 'start', create: 'start', cont: 'start', do: 'tap', town: 'door', shop: 'door', hero: 'door', board: 'door', title: 'door', goto: 'door', gear: 'door', tab: 'leaf', page: 'leaf', set: 'leaf', mySet: 'leaf', rumor: 'leaf', next: 'leaf', skip: 'leaf', part: 'leaf', pick: 'leaf', tryOn: 'pick', wt: 'pick', relic: 'heal', buyW: '', buyA: '', buyT: '', buyS: '', buyP: '', up: '', ench: '', respecYes: '', mercy: '', yield: '' };
   ui.addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (touched && !b) { const t = e.target.closest('[title]'); if (t) toast(t.title); } if (!b || b.disabled || firstTap(b, !e.detail)) return; const [n, ...a] = b.dataset.a.split(':'), s = n === 'st' ? (a[1] > 0 ? 'up' : 'down') : TAP[n] === undefined ? 'click' : TAP[n]; if (s) G.sfx(s); on[n](...a); });
   const muteIc = () => { const m = $('#mute'); m.innerHTML = ic(['sound', 'nomus', 'mute'][G.sound]); m.title = ['Звук и музыка', 'Звук без музыки', 'Звук выключен'][G.sound]; m.setAttribute('aria-label', m.title); }; muteIc();
   $('#mute').onclick = () => { G.setSound((G.sound + 1) % 3); muteIc(); G.sfx('click'); toast($('#mute').title); $('#mute').blur(); };
@@ -232,7 +232,7 @@
       <div class="col">${s ? btn('cont', `Продолжить: ${esc(s.name)}, ур. ${s.level}`, 'gold big') : ''}${btn('create', 'Новый гладиатор', s ? '' : 'big')}</div></div>${fullBtn()}<small class="ver">${G.VERSION}</small>`);
   }
   on.title = title;
-  on.cont = () => { hero = load(); if (!hero) return title(); hero.pend ? afterWin() : town(); };
+  on.cont = () => { hero = load(); if (!hero) return title(); hero.pend ? afterWin() : hero.recap ? home() : town(); };
   let draft, part = 0; // part: на телефоне создание героя в два шага, облик и характеристики
   on.create = () => {
     draft = { name: G.pick(G.NAMES), look: { skin: G.SKIN[1], hair: 1, hairCol: G.HAIR[0], beard: 0, scale: 1 }, stats: { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 }, points: 10, wt: 'sword' }; statSel = 'str'; part = 0;
@@ -518,10 +518,16 @@
   };
   let offers;
   const spoils = (ci, from) => { const l = G.trophyIds(ci, from).filter((k) => !hero.trophies.includes(k)); return l.length ? `<br><small class="fxn">Победа откроет в лавке: ${l.map((k) => G.TROPHIES[k].name).join(', ')}</small>` : ''; };
+  // Афиша держится до следующего боя, даже если закрыть игру: перебирать соперников входом и выходом нельзя. Снимает её finish
+  function posters() {
+    const b = hero.board, fine = (e) => e && e.look && e.stats && e.armor && G.WEAPONS[(e.weapon || {}).type] && Array.isArray(e.relics);
+    if (!(b && b.v === G.VERSION && b.ci === hero.city && Array.isArray(b.list) && b.list.length === 3 && b.list.every(fine))) { hero.board = { v: G.VERSION, ci: hero.city, list: G.makeOffers(hero) }; save(); }
+    return hero.board.list;
+  }
   on.board = () => {
     preview = null;
     const st = G.stage(hero), champ = st === 'champ', semi = st === 'semi', one = champ || semi, up = hero.champion ? Math.max(0, hero.level - hero.city * 4 - 4) : 0;
-    const ci = hero.city; offers = champ ? [G.makeChampion(hero.city, up)] : semi ? [G.makeSemi(hero.city, up)] : G.makeOffers(hero);
+    const ci = hero.city; offers = champ ? [G.makeChampion(hero.city, up)] : semi ? [G.makeSemi(hero.city, up)] : posters();
     if (hero.story.ending === 'free' && !champ) offers.forEach((e) => (e.look.corrupt = 0)); // договора нет, порча ушла
     show('board', topbar(true) + `<div class="panel center" style="width:${one ? 560 : 1080}px;top:390px"><h2>${champ ? 'Главный бой игр' : semi ? 'Последний заслон' : 'Афиша боёв'}</h2><p class="muted" style="margin:4px 0 10px">${G.CITIES[hero.city].note}</p>
       <div class="cards" style="grid-template-columns:repeat(${offers.length},1fr)">${offers.map((e, i) => `<div class="card poster"><canvas width="300" height="270" data-op="${i}"></canvas><h3>${e.name}</h3>${one ? `${semi ? `<b class="risk r2">Полубосс, ${e.school}</b><br>` : ''}<i>«${e.say}»</i><br>` : `<b class="risk r${i}">${e.far ? `Гость арены: ${e.school}<br>` : ['Лёгкий', 'Равный', 'Опасный'][i]}</b> `}Уровень ${e.level} <span class="num hp">${ic('hp')}${e.maxHp}</span> <span class="num ar">${ic('ar')}${e.maxAr}</span><br>${e.relics.map((r) => `<span class="tag" ${noted(TRAIT[r] || G.RELICS[r][2])}>${G.TRAITS[r] || G.RELICS[r][0]}</span>`).join('') || '<span class="muted">Боец без причуд</span>'}<br><span class="pr">${gold(e.gold)} ${exp(e.xp)}</span>${one ? spoils(ci, champ ? 'champ' : 'semi') : ''}<br>${btn('fight:' + i, 'На песок!', 'sm')}</div>`).join('')}</div></div>`);
@@ -638,7 +644,7 @@
     else if (screen === 'battle' && V) {
       if (esc) return hit(V.paused ? on.stay : on.quit);
       const code = e.code.replace('Numpad', 'Digit'), a = !V.busy && !V.paused && V.list && V.list.find((k) => KEYS[k][1] === code); if (a) hit(() => { G.sfx('tap'); on.do(a); });
-    } else if (esc && screen === 'create') { if ($('#ask')) hit(on.stay); } else if (esc && ['hero', 'shop', 'board'].includes(screen)) hit($('#ask') ? on.stay : on.town);
+    } else if (esc && screen === 'create') { if ($('#ask')) hit(on.stay); } else if (esc && ['hero', 'shop', 'board', 'recap'].includes(screen)) hit($('#ask') ? on.stay : on.town);
   });
 
   async function run(v) {
@@ -706,7 +712,7 @@
   // ---------- Итоги ----------
   let after;
   function finish(v, quit) {
-    G.music(null); hero.potions = v.b.f[0].potions; $('#acts').innerHTML = ''; const Q = v.enemy.champ && ST.cities[v.ci], quote = (t) => (t ? `<p class="quote">«${t}»<small>${v.enemy.name}</small></p>` : '');
+    G.music(null); delete hero.board; hero.potions = v.b.f[0].potions; $('#acts').innerHTML = ''; const Q = v.enemy.champ && ST.cities[v.ci], quote = (t) => (t ? `<p class="quote">«${t}»<small>${v.enemy.name}</small></p>` : '');
     if (v.b.over === 'win') {
       G.sfx('win'); const a = G.rewards(hero, v.enemy, v.b.crowd, true), b = G.rewards(hero, v.enemy, v.b.crowd, false); after = { v, r: [a, b] };
       const card = (i, n, icon, t, r) => `<button class="card verdict v${i}" data-a="mercy:${i}"><div class="relic">${ic(icon)}</div><h3>${n}</h3>${t}<br><span class="pr">${gold(r.gold)} ${exp(r.xp)}</span></button>`;
@@ -718,15 +724,35 @@
     }
   }
   on.mercy = (i) => {
-    if (!after) return; const { v, r } = after, w = r[+i], ci = v.ci; after = null; hero.gold += w.gold; hero.totalWins++; G.sfx('coin'); const up = G.addXp(hero, w.xp);
-    if (up && !v.enemy.champ) toast('Новый уровень! Очков: ' + hero.points);
+    if (!after) return; const { v, r } = after, w = r[+i], ci = v.ci; after = null; hero.gold += w.gold; hero.totalWins++; G.sfx('coin'); const from = hero.level; G.addXp(hero, w.xp); hero.recap = { gold: w.gold, xp: w.xp, from };
     const got = v.enemy.champ || v.enemy.semi ? G.unlock(hero, ci, v.enemy.champ ? 'champ' : 'semi') : [];
-    if (v.enemy.semi) { hero.wins = G.WINS_NEEDED; save(); return spoil(got, () => (hero.points ? on.hero() : town())); }
-    if (!v.enemy.champ) { hero.wins++; save(); return up ? on.hero() : town(); }
+    if (v.enemy.semi) { hero.wins = G.WINS_NEEDED; save(); return spoil(got, home); }
+    if (!v.enemy.champ) { hero.wins++; save(); return home(); }
     const last = !hero.champion && hero.city === 5; hero.wins = 0;
     if (hero.champion || last) { hero.city = Math.floor(Math.random() * 6); hero.champion = true; } else hero.city++;
     hero.pend = { ci, last, got }; save(); afterWin(); // pend: если закрыть вкладку до выбора реликвии, продолжим с этого места
   };
+  // Итог победы. Рядовой бой: короткая строка поверх города. Отдельное окно только тогда, когда с новым уровнем в лавках что-то открылось
+  function news(from, to) {
+    const l = [], add = (lvl, icon, name, text, act, place) => lvl > from && lvl <= to && l.push({ icon, name, text, act, place });
+    for (let t = 2; t <= 7; t++) add(G.reqLevel(t), 'ar', `Броня: ${G.SLOTS.head[2][t].toLowerCase()} и вещи под стать`, `Новая ступень для всех пяти частей: до +${G.armorVal('body', t) - G.armorVal('body', t - 1)} брони за вещь`, `goto:armor:body:${t}`, 'К броннику');
+    for (const s in G.SETS) if (!G.SETS[s].far) add(G.SETS[s].lvl || 1, 'guard', `Доспехи школы «${G.SETS[s].name}»`, `Каждая вещь: ${G.SETS[s].note}`, `goto:armor:set:${s}`, 'К набору');
+    for (const k in G.SPELLS) if (!hero.spells.includes(k)) add(G.SPELLS[k][4], k, G.SPELLS[k][0], G.SPELLS[k][3], 'goto:magic', 'К алхимику');
+    const tr = hero.trophies.filter((id) => G.TROPHIES[id].slot !== 'weapon' && !hero.bought.includes(id)); for (const id of tr) add(G.reqLevel(G.TROPHIES[id].tier), 'crown', `Трофей: ${G.TROPHIES[id].name}`, G.TROPHIES[id].note, 'goto:armor:tr', 'К трофеям');
+    return l;
+  }
+  const points = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? ' очко' : n % 10 > 1 && n % 10 < 5 && (n % 100 < 11 || n % 100 > 14) ? ' очка' : ' очков');
+  function home() {
+    const r = hero.recap, up = r ? hero.level - r.from : 0; delete hero.recap; save(); if (!r) return hero.points ? on.hero() : town();
+    const l = up ? news(r.from, hero.level) : [], sum = `+${r.gold} монет, +${r.xp} опыта`;
+    if (!l.length) { up ? on.hero() : town(); return toast(up ? `Новый уровень: ${hero.level}! ${sum}` : 'Победа: ' + sum); }
+    V = null; preview = null; SC = null; G.sfx('heal');
+    show('recap', `<div class="panel center" style="width:720px"><h2>Новый уровень: ${hero.level}</h2><div class="toll">${gold('+' + r.gold)}${exp('+' + r.xp)}<span class="num">+${points(up * 4)}</span></div>
+      <h3>Теперь можно купить</h3><div class="news">${l.map((x) => `<div>${ic(x.icon)}<span><b>${x.name}</b><small>${x.text}</small></span>${btn(x.act, x.place, 'sm alt')}</div>`).join('')}</div>
+      <div class="row" style="justify-content:center">${hero.points ? btn('hero', 'Раздать очки', 'gold') : ''}${btn('town', 'В город', hero.points ? '' : 'gold')}</div></div>`);
+  }
+  // Сразу к нужной полке: goto:лавка:вкладка:ступень или набор
+  on.goto = (kind, t = '', id = '') => { shopKind = kind; openTab(t); if (t === 'set' && id) setId = id; else if (id) pageNo = Math.floor(Math.max(0, shelf().indexOf(id)) / PAGE); shop(); };
   // После чемпиона: разговор, в Столице выбор концовки, потом реликвия
   function afterWin() {
     const { ci, last, got } = hero.pend, Q = ST.cities[ci]; V = null; preview = null;
@@ -754,10 +780,10 @@
   };
   function relics(last) {
     const free = Object.keys(G.RELICS).filter((k) => !hero.relics.includes(k)).sort(() => Math.random() - 0.5).slice(0, 3); V = null; preview = null; SC = null;
-    if (!free.length) { delete hero.pend; return town(); }
+    if (!free.length) { delete hero.pend; return home(); }
     show('relic', `<div class="panel center" style="width:960px"><h2>${last ? 'Песок Империи ваш!' : 'Чемпион повержен!'}</h2><p>${last ? 'Теперь города зовут вас наперебой, а чемпионы растут вместе с вами.' : `Дорога ведёт дальше: ${G.CITIES[hero.city].name}.`} Распорядитель выносит награду: выберите реликвию.</p><div class="cards" style="grid-template-columns:repeat(${free.length},1fr)">${free.map((k) => `<button class="card" data-a="relic:${k}"><div class="relic">${ic(k)}</div><h3>${G.RELICS[k][0]}</h3>${G.RELICS[k][2]}</button>`).join('')}</div></div>`);
   }
-  on.relic = (k) => { hero.relics.push(k); delete hero.pend; save(); hero.points ? on.hero() : town(); };
+  on.relic = (k) => { hero.relics.push(k); delete hero.pend; save(); home(); };
 
   // ---------- Отрисовка ----------
   // Части бойцов печём заранее, пока ничего не движется: в городе, на выходе чемпиона, перед первым ходом и пока игрок думает
