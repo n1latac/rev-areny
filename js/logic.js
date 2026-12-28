@@ -14,14 +14,13 @@
   // Уровень, с которого продают броню ступени 0–7: примерно по новой ступени на город. У оружия свои пороги ниже
   G.REQ = [1, 1, 5, 8, 12, 15, 19, 23];
   G.reqLevel = (t) => G.REQ[t];
-  // Оружие: у каждого класса своя характеристика. Ступень открывает порог NEED или поздний уровень lateLevel, ступени 0 и 1 доступны всем
+  // Оружие: у каждого класса своя характеристика. Ступень открывает только порог NEED, уровень героя не важен. Ступени 0 и 1 доступны всем
   G.NEED = [0, 0, 6, 10, 15, 20, 25, 31];
   G.CLASS_STATS = { sword: ['agi'], axe: ['str', 'vit'], mace: ['str'], spear: ['atk'] };
   // Оружие сета может служить другой характеристике: поле by в G.ARMS. Сюда передают класс или само оружие
   G.skillKeys = (w) => (w.v && !w.tr && G.ARMS[w.v] && G.ARMS[w.v].by) || G.CLASS_STATS[w.type || w];
   G.skill = (s, w) => { const k = G.skillKeys(w); return k.reduce((a, x) => a + s[x], 0) / k.length; }; // у топоров среднее, половинки не округляются
-  G.lateLevel = (t) => (t <= 1 ? 1 : 4 + 3 * t);
-  G.canWield = (h, type, t, v) => t <= 1 || G.skill(h.stats, { type, v }) >= G.NEED[t] || h.level >= G.lateLevel(t);
+  G.canWield = (h, type, t, v) => t <= 1 || G.skill(h.stats, { type, v }) >= G.NEED[t];
   // Прибавка к урону: у героя от характеристики класса (или от половины лучшей боевой, чтобы чужое оружие не было бесполезным), у врагов от силы
   G.power = (f) => { const s = f.stats; return 1 + 0.06 * (foe(f) ? s.str : Math.max(G.skill(s, f.weapon), Math.max(s.str, s.agi, s.atk) / 2)); };
   // Большое оружие (big в G.ARMS) занимает обе руки: щит надет и считается в наборе, но не защищает и в бою не виден
@@ -42,11 +41,19 @@
   G.nextStep = (f, s) => { const n = G.setCount(f, s); return G.SETS[s].steps.find((x) => n < x[0]) || null; };
   G.setParts = (s) => Object.keys(G.SLOTS).filter((k) => G.SETS[s].items[k]).concat(G.SETS[s].weapon ? ['weapon'] : []);
   // Когда набор появляется в лавке. Школы: с уровня lvl. Сеты дальних земель (far): с города city (счёт с нуля) наручи, поножи и шлем,
-  // в следующем городе щит, нагрудник и оружие, но оружие не раньше пятого города
-  G.partNeed = (h, s, slot) => { const S = G.SETS[s]; if (!S.far) return h.level >= (S.lvl || 1) ? null : { lvl: S.lvl }; const a = S.city == null ? 1 : S.city, city = slot === 'weapon' ? Math.max(4, a + 1) : a + (slot === 'shield' || slot === 'body' ? 1 : 0); return h.champion || h.city >= city ? null : { city }; };
+  // в следующем городе щит и нагрудник. Оружие сета, как и любое другое, открывает только характеристика
+  G.partNeed = (h, s, slot) => { const S = G.SETS[s]; if (slot === 'weapon') return null; if (!S.far) return h.level >= (S.lvl || 1) ? null : { lvl: S.lvl }; const a = S.city == null ? 1 : S.city, city = a + (slot === 'shield' || slot === 'body' ? 1 : 0); return h.champion || h.city >= city ? null : { city }; };
   G.partOpen = (h, s, slot) => !G.partNeed(h, s, slot);
   const foe = (f) => f.champ || f.semi || f.diff != null;
   G.discount = (h) => 1 - Math.min(0.25, h.stats.cha * 0.01);
+  // Что дают характеристики в бою. Этими же формулами лудус объясняет их игроку (G.statFacts), поэтому числа не расходятся
+  G.hitRaw = (A, D, a = 'normal') => { const x = A.atk, y = (D.def + D.agi) / 2; return G.ACTIONS[a].base + 40 * (x - y) / (x + y + 6); };
+  G.critOf = (s) => Math.min(20, s.atk * 0.5);
+  G.soakOf = (s) => s.def / (s.def + 70);
+  G.cheerOf = (s) => Math.min(0.8, s.cha * 0.03);
+  G.tauntOf = (A, D) => clamp(55 + (A.cha - D.cha) * 4, 20, 95);
+  G.STEP_AGI = 15; G.stepOf = (s) => 2 + (s.agi >= G.STEP_AGI ? 1 : 0);
+  G.spellPow = (a, s) => ({ fireball: 5 + s.mag * 1.7, ice: 3 + s.mag * 0.9, bolt: 7 + s.mag * 2.1, heal: 14 + s.mag * 4 })[a];
   G.weaponPrice = (t, v) => Math.round((40 + 110 * t) * ((v && G.ARMS[v] && (G.SETS[G.ARMS[v].set] || {}).cost) || 1));
   G.armorPrice = (slot, t) => Math.round((25 + 40 * t) * G.SLOTS[slot][1] / 6);
   // Особая броня G.WEAR: в hero.worn[слот] лежит «wear:ключ», в hero.armor[слот] её ступень. Дороже обычной, только если у неё одни плюсы
@@ -115,6 +122,28 @@
   // Сброс очков в лудусе: первый стоит около половины награды за бой, чтобы на него накопил и неудачник, каждый следующий дороже
   G.respecPrice = (h) => (40 + 15 * h.level) * (1 + Math.min(4, h.respecs || 0));
   G.respec = (h) => { for (const k in h.stats) { h.points += h.stats[k] - 1; h.stats[k] = 1; } h.respecs = (h.respecs || 0) + 1; return h; };
+
+  // Какое оружие открывает характеристика: классы и оружие сетов с полем by
+  G.statArms = (k) => Object.keys(G.CLASS_STATS).filter((t) => G.CLASS_STATS[t].includes(k)).sort((a, b) => G.CLASS_STATS[a].length - G.CLASS_STATS[b].length).map((type) => ({ type })).concat(Object.keys(G.ARMS).filter((v) => (G.ARMS[v].by || []).includes(k)).map((v) => ({ type: G.ARMS[v].type, tier: G.ARMS[v].tier, v })));
+  G.openTier = (h, type) => { let t = 1; while (t < 7 && G.canWield(h, type, t + 1)) t++; return t; };
+  // Характеристика в числах: v сейчас, d прибавка от следующего очка, max дальше не растёт. Точность и промахи считаются против равного врага со средними характеристиками
+  const pc = (x) => Math.round(x * 1000) / 10, WITH = (h, k, n) => Object.assign({}, h, { stats: Object.assign({}, h.stats, { [k]: h.stats[k] + n }) });
+  const dmgOf = (type) => (h) => pc(G.power({ stats: h.stats, weapon: { type } }) - 1), rival = (h) => spread(h.level, BUILDS[4]), spell = (a) => (h) => Math.round(G.spellPow(a, h.stats));
+  const FACTS = {
+    str: [['Урон булав', '%', dmgOf('mace')], ['Урон топоров', '%', dmgOf('axe')]],
+    agi: [['Урон мечей', '%', dmgOf('sword')], ['Враг промахнётся', 'p', (h) => pc(1 - clamp(G.hitRaw(rival(h), h.stats) - G.fxOf(h).dodge, 10, 97) / 100)], ['Шаг, клеток', '', (h) => G.stepOf(h.stats), () => G.STEP_AGI]],
+    atk: [['Урон копий', '%', dmgOf('spear')], ['Вы попадёте', 'p', (h) => pc(clamp(G.hitRaw(h.stats, rival(h)) + G.fxOf(h).acc, 10, 97) / 100)], ['Шанс крита', '%', (h) => pc(G.critOf(h.stats) / 100)]],
+    def: [['Урон по вам', '-', (h) => pc(G.soakOf(h.stats))], ['Враг промахнётся', 'p', (h) => pc(1 - clamp(G.hitRaw(rival(h), h.stats) - G.fxOf(h).dodge, 10, 97) / 100)]],
+    vit: [['Здоровье', '', (h) => G.derive(h).maxHp], ['Запас сил', '', (h) => G.derive(h).maxSt], ['Урон топоров', '%', dmgOf('axe')]],
+    cha: [['Рёв толпы', '%', (h) => pc(G.cheerOf(h.stats))], ['Скидка в лавках', 'p', (h) => pc(1 - G.discount(h))], ['Насмешка удастся', 'p', (h) => G.tauntOf(h.stats, rival(h))]],
+    mag: [['Мана', '', (h) => G.derive(h).maxMp], ['Огненный шар', '', spell('fireball')], ['Исцеление', '', spell('heal')]],
+  };
+  G.statFacts = (h, k) => FACTS[k].map(([name, unit, f, at]) => { const v = f(WITH(h, k, 0)), d = Math.round((f(WITH(h, k, 1)) - v) * 10) / 10; return { name, unit, v, d, at: at && h.stats[k] < at() - 1 ? at() : 0, max: f(WITH(h, k, 200)) === v }; });
+  // Совет после поражения: оружие отстало от уровня, потому что характеристики растут в другую сторону
+  G.weaponAdvice = (h) => {
+    const w = h.weapon, want = Math.min(7, G.topTier(h.level)), have = Math.max(w.tier, G.openTier(h, w.type)); if (want - have < 2) return null;
+    const best = Object.keys(G.WEAPONS).sort((a, b) => G.skill(h.stats, b) - G.skill(h.stats, a))[0]; return best !== w.type && G.openTier(h, best) - have >= 2 ? { type: best } : { respec: true };
+  };
 
   const HAIR = ['#3b2418', '#1c1720', '#a8642c', '#d8b04a', '#7a7a80', '#8e2f1f'];
   const SKIN = ['#f0c29a', '#e2a878', '#c58a5c', '#96603c', '#6b4128'];
@@ -237,7 +266,7 @@
     range(w, a) { return this.reach(w, a) + (this.f[w].fx.snare ? 0 : { quick: 2, normal: 2, power: 1, kick: 1 }[a] || 0); }
     cost(w, a) { return Math.round(G.ACTIONS[a].cost * (1 + this.f[w].level * 0.025) * (this.f[w].big && SWING.includes(a) ? G.BIG.cost : 1)); }
     jumpRange(w) { return 5 + (this.has(w, 'wind') ? 1 : 0); }
-    stepRange(w) { return 2 + (this.f[w].stats.agi >= 15 ? 1 : 0) + (this.has(w, 'wind') ? 1 : 0); }
+    stepRange(w) { return G.stepOf(this.f[w].stats) + (this.has(w, 'wind') ? 1 : 0); }
     can(w, a) {
       const f = this.f[w], d = this.dist(), A = G.ACTIONS[a];
       if (f.st < this.cost(w, a) || (A.mp && f.mp < A.mp)) return false;
@@ -254,16 +283,16 @@
       return true;
     }
     hit(w, a) {
-      const A = this.f[w], D = this.f[1 - w], x = A.stats.atk, y = (D.stats.def + D.stats.agi) / 2;
+      const A = this.f[w], D = this.f[1 - w];
       if (a === 'ult') return 100;
-      return Math.round(clamp(G.ACTIONS[a].base + 40 * (x - y) / (x + y + 6) - (A.fx.weak ? 15 : 0) + A.tx.acc - D.tx.dodge, 10, 97));
+      return Math.round(clamp(G.hitRaw(A.stats, D.stats, a) - (A.fx.weak ? 15 : 0) + A.tx.acc - D.tx.dodge, 10, 97));
     }
     push(t, o) {
       const s = this.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: f.guard, fx: Object.keys(f.fx) }));
       this.ev.push(Object.assign({ t, snap: s, crowdNow: this.crowd }, o));
     }
     cheer(n) {
-      if (n > 0) n *= (1 + Math.min(0.8, this.f[0].stats.cha * 0.03)) * (this.city.loud ? 1.5 : 1) * (1 + this.f[0].tx.cheer);
+      if (n > 0) n *= (1 + G.cheerOf(this.f[0].stats)) * (this.city.loud ? 1.5 : 1) * (1 + this.f[0].tx.cheer);
       this.crowd = clamp(this.crowd + n, 0, 100);
     }
     damage(w, amount, o = {}) {
@@ -313,7 +342,7 @@
       return rnd(a, b) * (1 + f.tx.dmg) * (1 + f.tx.fury * (1 - f.hp / f.maxHp)) * G.power(f) * (this.has(w, 'rage') && f.hp < f.maxHp * 0.35 ? 1.4 : 1);
     }
     heavy(w, a) { return this.f[w].big && SWING.includes(a) ? 1 + G.BIG.dmg : 1; }
-    soak(w) { const d = this.f[w].stats.def; return 1 - d / (d + 70); }
+    soak(w) { return 1 - G.soakOf(this.f[w].stats); }
     strike(w, a) {
       const A = this.f[w], v = 1 - w, D = this.f[v], W = G.WEAPONS[A.weapon.type], melee = a !== 'jav';
       if (!chance(this.hit(w, a))) {
@@ -322,7 +351,7 @@
         if (w === 0) this.cheer(-3); else this.cheer(3);
         return;
       }
-      const crit = a !== 'kick' && chance(5 + W.crit + Math.min(20, A.stats.atk * 0.5) + (this.has(w, 'eye') ? 12 : 0) + A.tx.crit);
+      const crit = a !== 'kick' && chance(5 + W.crit + G.critOf(A.stats) + (this.has(w, 'eye') ? 12 : 0) + A.tx.crit);
       let dmg = this.base(w) * this.heavy(w, a) * G.ACTIONS[a].mul * (crit ? 1.6 : 1) * this.soak(v);
       if (a === 'kick' && this.has(w, 'boot')) dmg *= 2;
       let counter = false, broken = false, blocked = false;
@@ -405,13 +434,13 @@
         case 'taunt': {
           this.push('taunt', { w, text: pick(G.TAUNTS) });
           if (w === 0) this.cheer(12);
-          if (chance(clamp(55 + (f.stats.cha - foe.stats.cha) * 4, 20, 95))) { foe.fx.weak = { n: 3 }; foe.st = Math.max(0, foe.st - 10); this.push('text', { w: v, text: 'Вне себя! −15% точности', col: '#ffb0e0' }); }
+          if (chance(G.tauntOf(f.stats, foe.stats))) { foe.fx.weak = { n: 3 }; foe.st = Math.max(0, foe.st - 10); this.push('text', { w: v, text: 'Вне себя! −15% точности', col: '#ffb0e0' }); }
           break;
         }
-        case 'heal': this.push('cast', { w, a }); this.heal(w, 14 + f.stats.mag * 4); break;
+        case 'heal': this.push('cast', { w, a }); this.heal(w, G.spellPow('heal', f.stats)); break;
         default: { // боевые заклинания
           this.push('cast', { w, a });
-          const pow = { fireball: 5 + f.stats.mag * 1.7, ice: 3 + f.stats.mag * 0.9, bolt: 7 + f.stats.mag * 2.1 }[a] * rnd(0.85, 1.15) * (f.last === a ? 0.5 : 1); // то же заклинание подряд враг уже ждёт
+          const pow = G.spellPow(a, f.stats) * rnd(0.85, 1.15) * (f.last === a ? 0.5 : 1); // то же заклинание подряд враг уже ждёт
           this.damage(v, pow * (foe.guard ? 0.7 : 1), { src: a, pierce: a === 'bolt' });
           if (w === 0) this.cheer(9);
           if (this.over) break;

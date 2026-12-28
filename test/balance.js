@@ -15,6 +15,8 @@ const PATCHES = {
   'край': () => edit('knock', "if (this.city.edge && (", "if (this.city.edge && !(f.edgeCd > this.round) && (", "if (w === 1) this.cheer(18);", "f.edgeCd = this.round + 3; if (w === 1) this.cheer(18);"), // шипы ранят одного бойца не чаще раза в 3 хода
   'чемпионы': () => { G.CHAMP_BOOST = (process.env.LV || '0,2,8,4,0,8').split(',').map(Number); }, // другие прибавки чемпионам: LV=0,2,8,4,0,8
   'уровни': () => { G.REQ = (process.env.REQ || '1,1,4,7,10,13,16,19').split(',').map(Number); }, // другие уровни открытия брони: REQ=1,1,4,7,10,13,16,19 как в 1.3
+  'запасной': () => { const o = G.canWield; G.canWield = (h, type, t, v) => o(h, type, t, v) || h.level >= 4 + 3 * t; }, // как в 1.3: оружие открывал ещё и уровень
+  'пороги': () => { G.NEED = [0, 0].concat(process.env.NEED.split(',').map(Number)); }, // NEED=6,10,15,20,25,31
   'опыт': () => { const o = G.makeEnemy; G.makeEnemy = (h, d) => { const e = o(h, d); if (d === 2) e.xp = Math.round(e.xp / 1.5 * 1.15); return e; }; },
   'статы': () => { edit('hit', '40 * (x - y)', '65 * (x - y)'); edit('cheer', 'Math.min(0.8, this.f[0].stats.cha * 0.03)', 'Math.min(1.5, this.f[0].stats.cha * 0.06)'); },
   'кожа': () => { const o = G.derive; G.derive = (f) => { o(f); if (f.relics && f.relics.includes('iron')) f.maxAr = Math.round(f.maxAr * 1.2); return f; }; },
@@ -95,9 +97,11 @@ function shop(h, o, L) {
   }
 }
 const newHero = () => { const h = G.newHero('x', {}, Object.fromEntries(STATS.map((s) => [s, 1]))); h.points = 10; return h; };
+// FIT=1: герой берёт класс, который подходит его характеристикам, как подсказывает метка «Вам подходит». Без FIT класс случайный
+const fitting = (b) => { const s = Object.fromEntries(STATS.map((k) => [k, b[k] || 0])), m = Math.max(...TYPES.map((t) => G.skill(s, t))); return pick(TYPES.filter((t) => G.skill(s, t) === m)); };
 // Одна кампания с повторами после поражений. hook(момент, данные) для учёта
 function campaign(o, hook = () => {}) {
-  const h = newHero(); if (o.hpMul) h.hpMul = o.hpMul; let n = 0, row0 = 0; /* поражений подряд */ const wt = o.wt || pick(TYPES); if (START) h.weapon.type = wt; const so = Object.assign({ wt, mage: o.build.mag > (o.build.str || 0) }, o.shop);
+  const h = newHero(); if (o.hpMul) h.hpMul = o.hpMul; let n = 0, row0 = 0; /* поражений подряд */ const wt = o.wt || (process.env.FIT ? fitting(o.build) : pick(TYPES)); if (START) h.weapon.type = wt; const so = Object.assign({ wt, mage: o.build.mag > (o.build.str || 0) }, o.shop);
   while (h.city < 6 && n < (o.max || 250)) {
     if (o.swap && !so.swapped && h.city >= o.swap.city) { so.swapped = true; so.wt = o.swap.wt; o = Object.assign({}, o, { build: o.swap.build }); }
     spend(h, o.build); const L = {}; hook('до лавки', { h }); shop(h, so, L); n++;
@@ -214,6 +218,13 @@ const S = {
   respec(n = 60) {
     const k = +(process.env.PRICE || 1); console.log(`Средний бот, по ${n} кампаний, предел 250 боёв, цена ×${k}`); head(['Герой', 'дошли без сброса', 'дошли со сбросом', 'боёв, медиана', 'цена, монет', 'бой, в котором сбросил']);
     for (const s of ['agi', 'atk', 'cha', 'mag']) { if (!mine()) continue; const out = []; let N, P = 0, W = 0, q = 0; for (const re of [false, true]) { let dn = 0; N = []; for (let i = 0; i < n; i++) { let run = 0, t = 0, was = false; const o = { build: { [s]: 1 }, wt: process.env.WT || 'mace', ai: middle, shop: { mage: false } }; let purse = 0; const x = campaign(o, (m, d) => { if (m === 'до лавки' && re && !was && run >= 8) { purse = d.h.gold; d.h.gold = 0; } if (m === 'перед боем') { d.h.gold += purse; purse = 0; } if (m !== 'после боя') return; t++; run = d.r.win ? 0 : run + 1; const c = price(d.h, G.respecPrice(d.h) * k); if (re && !was && run >= 8 && d.h.gold >= c) { was = true; d.h.gold -= c; P += c; W += t; q++; G.respec(d.h); o.build = BUILDS['боец']; } }); dn += x.done; N.push(x.n); } out.push(r0(100 * dn / n) + '%'); } N.sort((a, b) => a - b); row(['только ' + G.STATS[s][0], ...out, N[n >> 1], q ? r0(P / q) : '—', q ? r0(W / q) : '—']); }
+  },
+  // Чужое оружие без запасного уровня: каждый герой с каждым классом до конца, менять класс нельзя. RE=1 после восьми поражений подряд сбрасывает очки и учится под своё оружие
+  locked(n = 60) {
+    const H = { боец: BUILDS['боец'], ловкач: BUILDS['ловкач'], маг: BUILDS['маг'], 'маг без чар': BUILDS['маг'], шоумен: BUILDS['шоумен'], 'шоумен с ловкостью': { cha: 3, agi: 3, atk: 3, vit: 3 }, мечник: { agi: 4, vit: 3, atk: 2, def: 1 }, копейщик: { atk: 4, vit: 3, agi: 2, def: 1 }, стена: { vit: 4, def: 4, str: 3, atk: 2 }, 'всё поровну': { str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 }, 'харизма и магия': { cha: 1, mag: 1 }, 'только защита': { def: 1 }, 'только ловкость': { agi: 1 }, 'только мастерство': { atk: 1 }, 'только харизма': { cha: 1 }, 'только магия': { mag: 1 } };
+    const own = { sword: { agi: 4, vit: 3, atk: 2, def: 1 }, mace: BUILDS['боец'], axe: { str: 3, vit: 4, atk: 2, def: 1 }, spear: { atk: 4, vit: 3, agi: 2, def: 1 } };
+    console.log(`Правки: ${process.env.PATCH || 'нет'}${process.env.RE ? ', со сбросом очков' : ''}. По ${n} кампаний, предел 250 боёв: дошли, % (медиана боёв / у каждого десятого больше)`); head(['Герой', 'бот', ...TYPES.map((t) => G.WEAPONS[t].name)]);
+    for (const k in H) for (const [an, ai] of [['средний', middle], ['случайный', random]]) { if (!mine()) continue; row([k, an, ...TYPES.map((wt) => { let dn = 0; const N = []; for (let i = 0; i < n; i++) { let run = 0, was = false, purse = 0; const o = { build: H[k], wt, ai, diff: 'страховка', shop: { mage: k === 'маг' || (k === 'только магия' && !!process.env.MAGE) } }; const x = campaign(o, (m, d) => { if (!process.env.RE) return; const c = price(d.h, G.respecPrice(d.h)); if (m === 'до лавки' && !was && run >= 8) { purse = d.h.gold; d.h.gold = 0; } if (m === 'перед боем') { d.h.gold += purse; purse = 0; } if (m !== 'после боя') return; run = d.r.win ? 0 : run + 1; if (!was && run >= 8 && d.h.gold >= c) { was = true; d.h.gold -= c; G.respec(d.h); o.build = own[wt]; } }); dn += x.done; N.push(x.n); } N.sort((a, b) => a - b); return `${r0(100 * dn / n)} (${N[n >> 1]} / ${N[Math.floor(n * 0.9)]})`; })]); }
   },
   // Герои и классы оружия: средняя доля побед над чемпионами, вся кампания, средний бот. HPM урезает здоровье героя, чтобы не упираться в 100%
   classes(n = 60) {

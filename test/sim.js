@@ -9,7 +9,12 @@ const ones = () => ({ str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 });
   const ok = (x, t) => { if (!x) throw Error('правило нарушено: ' + t); }, H = (st, type, o) => Object.assign(G.newHero('x', {}, Object.assign(ones(), st), type), o);
   ok(G.canWield(H({}), 'sword', 1) && !G.canWield(H({ agi: 5 }), 'sword', 2) && G.canWield(H({ agi: 6 }), 'sword', 2), 'порог ловкости у мечей');
   ok(!G.canWield(H({ str: 10, vit: 9 }), 'axe', 3) && G.canWield(H({ str: 10, vit: 10 }), 'axe', 3), 'топоры: сила и живучесть пополам');
-  ok(!G.canWield(H({}, 'mace', { level: 15 }), 'mace', 4) && G.canWield(H({}, 'mace', { level: 16 }), 'mace', 4), 'запасной уровень');
+  for (const t of Object.keys(G.WEAPONS)) for (let q = 2; q <= 7; q++) ok(!G.canWield(H({}, t, { level: 99 }), t, q), 'оружие открывает только характеристика, уровень не помогает: ' + t + ' ' + q);
+  for (const v in G.ARMS) { const A = G.ARMS[v]; if (A.tier > 1) ok(!G.canWield(H({}, A.type, { level: 99, city: 5 }), A.type, A.tier, v) && G.canWield(H(Object.fromEntries(G.skillKeys({ type: A.type, v }).map((k) => [k, G.NEED[A.tier]]))), A.type, A.tier, v), 'порог второго и сетового оружия: ' + v); }
+  // числа в описаниях характеристик совпадают с правилами
+  for (const k in G.STATS) for (const n of [1, 14, 60]) { const h = H({ [k]: n }), F = G.statFacts(h, k); ok(F.length >= 2 && F.every((f) => Number.isFinite(f.v) && Number.isFinite(f.d) && (f.max ? f.d === 0 : f.d >= 0)), 'описание характеристики ' + k + ' ' + n); }
+  { const h = H({ vit: 5, mag: 5 }), a = G.statFacts(h, 'vit')[0], b = G.derive(H({ vit: 6, mag: 5 })).maxHp; ok(a.v === G.derive(H({ vit: 5, mag: 5 })).maxHp && a.v + a.d === b, 'прибавка здоровья за очко'); }
+  ok(G.weaponAdvice(H({ str: 20 }, 'sword', { level: 13 })).type === 'mace' && G.weaponAdvice(H({ cha: 20 }, 'sword', { level: 13 })).respec && !G.weaponAdvice(H({ agi: 15 }, 'sword', { level: 13 })), 'совет об отставшем оружии');
   ok(Math.abs(G.power(H({ str: 20 }, 'sword')) - 1.6) < 1e-9 && Math.abs(G.power(H({ str: 20 }, 'mace')) - 2.2) < 1e-9, 'урон от характеристики класса');
   const p = G.respec(H({ str: 7, cha: 4 }, 'mace', { points: 2 })); ok(p.points === 11 && p.stats.str === 1 && p.stats.cha === 1, 'сброс возвращает все очки');
   // большое оружие и сет на временных записях, в игру они не попадают
@@ -18,11 +23,11 @@ const ones = () => ({ str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 });
   full.weapon = { type: 'sword', tier: 5, up: 0, el: null, v: 'tmpBig' }; const b = new G.Battle(full, G.makeEnemy(full, 1), G.CITIES[0]);
   ok(b.f[0].maxAr === one - G.garbVal('shield', 'tmp', 5) && !b.f[0].armor.shield && !b.f[0].worn.shield, 'щит за большим оружием не защищает и не рисуется');
   ok(full.worn.shield === 'tmp:5' && G.setCount(full, 'tmp') === 6 && b.f[0].tx.dmg === 0.1, 'щит остаётся вещью набора'); ok(b.cost(0, 'normal') > new G.Battle(H({}), G.makeEnemy(full, 1), G.CITIES[0]).cost(0, 'normal'), 'большое оружие тяжелее');
-  ok(!G.partOpen(H({}), 'tmp', 'arms') && !G.partOpen(H({}, 'sword', { city: 3 }), 'tmp', 'weapon') && G.partOpen(full, 'tmp', 'weapon') && !G.armIds('sword').includes('tmpBig'), 'сет открывается по частям и не лежит на обычной полке');
+  ok(!G.partOpen(H({}), 'tmp', 'arms') && G.partOpen(H({}), 'tmp', 'weapon') && !G.armIds('sword').includes('tmpBig'), 'сет открывается по частям и не лежит на обычной полке');
   const f = G.makeFar(full, 'tmp'); ok(G.setCount(f, 'tmp') === 6 && new G.Battle(H({}), f, G.CITIES[1]).f[1].tx.dmg === 0.1, 'гость из дальних земель дерётся в полном сете');
   delete G.ARMS.tmpBig; delete G.SETS.tmp;
   // цены и открытие 1.4
-  for (const s in G.SETS) { const S = G.SETS[s]; ok(S.cost > 1 && (S.far ? S.city >= 1 && S.city <= 4 : S.lvl > 1), 'у набора есть цена и открытие: ' + s); for (const k of G.setParts(s)) ok(!G.partOpen(H({}), s, k) && G.partOpen(H({}, 'sword', { level: 22, city: 5 }), s, k), 'часть закрыта в начале и открыта в конце: ' + s + ' ' + k); }
+  for (const s in G.SETS) { const S = G.SETS[s]; ok(S.cost > 1 && (S.far ? S.city >= 1 && S.city <= 4 : S.lvl > 1), 'у набора есть цена и открытие: ' + s); for (const k of G.setParts(s).filter((x) => x !== 'weapon')) ok(!G.partOpen(H({}), s, k) && G.partOpen(H({}, 'sword', { level: 22, city: 5 }), s, k), 'часть закрыта в начале и открыта в конце: ' + s + ' ' + k); }
   ok([1, 2, 3, 4, 5, 6, 7].every((t) => G.topTier(G.reqLevel(t)) === t && (t < 2 || G.topTier(G.reqLevel(t) - 1) === t - 1)), 'ступени брони открываются по порядку');
   const old = H({}, 'sword', { level: 4, armor: { head: 2, body: 0, arms: 0, legs: 1, shield: 0 }, worn: { head: 'thraex:2' } }); ok(G.garbTier(old, 'thraex', 'head') === 2 && G.derive(old).maxAr > 0, 'купленное в 1.3 не ухудшается');
   // особая броня на временных записях, настоящие записи G.WEAR не нужны
@@ -74,9 +79,10 @@ function fight(h, e, ai) {
 // Цены как в лавке: старая вещь идёт в зачёт за 30%. SET=murm, SET=knight и так далее: бот собирает этот набор, пока части не открыты, берёт обычные вещи
 function shop(h, wt) {
   const m = G.discount(h), S = process.env.SET;
+  if (h.weapon.type !== wt) for (let t = 7; t >= h.weapon.tier; t--) { const p = G.costW(h, t); if (G.canWield(h, wt, t) && p <= h.gold) { h.gold -= p; h.weapon = arm({ type: wt, tier: t, up: 0, el: null }); break; } }
   for (let go = true; go;) {
     go = false;
-    for (let t = 7; t > h.weapon.tier; t--) { const p = G.costW(h, t); if (G.canWield(h, wt, t) && p <= h.gold) { h.gold -= p; h.weapon = arm({ type: wt, tier: t, up: 0, el: h.weapon.el }); go = true; break; } }
+    for (let t = 7; t > h.weapon.tier; t--) { const p = G.costW(h, t); if (G.canWield(h, h.weapon.type, t) && p <= h.gold) { h.gold -= p; h.weapon = arm({ type: h.weapon.type, tier: t, up: 0, el: h.weapon.el }); go = true; break; } }
     for (const s in G.SLOTS) for (let t = G.topTier(h.level); t > h.armor[s]; t--) { const id = S && G.partOpen(h, S, s) && t === G.garbTier(h, S, s) ? S + ':' + t : t, p = G.costA(h, s, id); if (p <= h.gold) { h.gold -= p; Object.assign(h, G.dressed(h, s, id)); go = true; break; } }
   }
   // лучшего оружия пока не продают: остаток идёт в заточку и стихию
@@ -95,11 +101,14 @@ function spend(h, b) {
 }
 for (const [ainame, ai] of [['умный', smart], ['случайный', dumb]]) for (const bn in builds) {
   if (process.env.ONLY && !(ainame + '/' + bn).includes(process.env.ONLY)) continue;
-  const res = G.CITIES.map(() => ({ w: 0, n: 0, cw: 0, cn: 0, sw: 0, sn: 0, t: 0, lv: 0, gold: 0 })); let done = 0;
+  const res = G.CITIES.map(() => ({ w: 0, n: 0, cw: 0, cn: 0, sw: 0, sn: 0, t: 0, lv: 0, gold: 0 })); let done = 0, told = 0;
   for (let i = 0; i < N; i++) {
-    const wt = G.pick(Object.keys(G.WEAPONS)), h = G.newHero('x', {}, ones(), wt); h.points = 10; let tries = 0, row = 0; // row: поражений подряд, после трёх бот, как и игрок, берёт лёгкий бой
+    let bd = builds[bn], heard = false, wt = G.pick(Object.keys(G.WEAPONS)); const h = G.newHero('x', {}, ones(), wt); h.points = 10; let tries = 0, row = 0; // row: поражений подряд, после трёх бот, как и игрок, берёт лёгкий бой
     while (h.city < 6 && tries++ < 150) {
-      spend(h, builds[bn]);
+      // после трёх поражений подряд бот, как игрок, один раз слушает совет игры: берёт свой класс оружия или сбрасывает очки. STUBBORN=1 не слушает
+      const tip = row >= 3 && !heard && !process.env.STUBBORN && G.weaponAdvice(h), fee = G.price(h, G.respecPrice(h));
+      if (tip && tip.type) { wt = tip.type; heard = true; told++; } else if (tip && h.gold >= fee) { h.gold -= fee; G.respec(h); bd = { vit: 3, atk: 2 }; for (const k of G.CLASS_STATS[wt]) bd[k] = 4; heard = true; told++; }
+      spend(h, bd);
       if (bn === 'маг') h.spells = ['fireball', 'heal', 'ice', 'bolt'].filter((s) => h.level >= G.SPELLS[s][4]);
       shop(h, wt); if (process.env.TROPHY) trophies(h, wt); h.potions = 2;
       const st = G.stage(h), ch = st === 'champ', sm = st === 'semi', R = res[h.city];
@@ -113,6 +122,6 @@ for (const [ainame, ai] of [['умный', smart], ['случайный', dumb]]
     }
     if (h.city >= 6) done++;
   }
-  console.log(`\n${ainame} / ${bn}: прошли ${done}/${N}`);
+  console.log(`\n${ainame} / ${bn}: прошли ${done}/${N}${told ? `, послушали совет ${told}` : ''}`);
   console.log(res.map((r, i) => `  г${i + 1}: бои ${(100 * r.w / r.n) | 0}% (${(r.t / r.n).toFixed(1)} ход.), полубосс ${(100 * r.sw / r.sn) | 0}%, чемпион ${(100 * r.cw / r.cn) | 0}% на ур.${(r.lv / r.cn).toFixed(1)}`).join('\n'));
 }
