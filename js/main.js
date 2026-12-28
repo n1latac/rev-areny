@@ -568,7 +568,7 @@
   };
   function startFight(enemy) {
     preview = null; SC = null; const b = new G.Battle(hero, enemy, G.CITIES[hero.city]);
-    V = { b, enemy, ci: hero.city, act: [0, 1].map((w) => ({ rig: new G.Rig(), x: G.cellX(b.f[w].pos), dir: w ? -1 : 1, walk: 0, mood: null, flash: 0 })), snap: b.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: false, fx: [], left: {} })), crowd: b.crowd, parts: [], fl: [], shots: [], shake: 0, slow: 1, zones: null, busy: true, banner: null, dead: false, paused: false, held: [], tut: hero.tut ? 0 : null };
+    V = { b, enemy, ci: hero.city, act: [0, 1].map((w) => ({ rig: new G.Rig(), x: G.cellX(b.f[w].pos), dir: w ? -1 : 1, walk: 0, mood: null, flash: 0 })), snap: b.f.map((f) => ({ hp: f.hp, ar: f.ar, st: f.st, mp: f.mp, pos: f.pos, guard: false, fx: [], left: {} })), crowd: b.crowd, parts: [], fl: [], shots: [], shake: 0, slow: 1, zones: null, busy: true, banner: null, dead: false, paused: false, held: [], tut: hero.tut ? 0 : null, tutAge: 0 }; // tutAge: ходов в этом уроке, затянувшийся урок сменяется сам
     const line = (k, cls, n) => `<div class="bar ${cls}" title="${n}">${ic(k)}<div><s class="${k}"></s><i class="${k}"></i><em></em></div></div>`;
     const hud = (w, f) => `<div class="hud ${w ? 'r' : 'l'}" id="h${w}"><div class="nm"><span class="seal">${f.level}</span><span>${esc(f.name)}</span></div>${line('hp', '', 'Здоровье')}<div class="thin">${line('ar', 's', 'Броня')}${line('st', 's', 'Силы')}${f.spells.length ? line('mp', 's', 'Мана') : ''}</div><div class="fx"></div></div>`;
     show('battle', hud(0, b.f[0]) + hud(1, b.f[1]) + `<div class="crowd"><span>Рёв толпы</span><div class="maw">${ic('ult')}<div class="bar"><div><i></i><em></em></div></div></div></div><button id="speed" data-a="speed" aria-label="Ускорить бой вдвое">×2</button><div id="acts"></div>`);
@@ -584,6 +584,7 @@
   function lesson() {
     const b = V.b, near = b.dist() <= b.range(0, 'normal'); if (V.tut === 0 && near) V.tut = 1;
     if (V.tut === 2 || V.tut === 3) b.intent = b.can(1, 'power') ? 'power' : b.can(1, 'normal') ? 'normal' : b.intent; // урок о защите: враг бьёт, если может
+    else if (V.tut === 0 && b.can(1, 'fwd')) b.intent = 'fwd'; else if (V.tut > 3) b.intent = 'rest'; // на подходе, отдыхе и насмешке не нападает, чтобы новичок дошёл до конца уроков целым
     const i = b.intent, hits = i === 'power' || i === 'normal', f = b.f[0], away = Math.abs(Math.max(0, f.pos - b.stepRange(0)) - b.f[1].pos) > b.range(1, i), key = (k) => (TOUCH ? '' : ` (клавиша ${k})`);
     const l = [
       () => ['Подойдите к врагу', `Отсюда его не достать. Нажмите «Шаг»${key('→')}.`, ['fwd']],
@@ -673,7 +674,7 @@
     if (i === 'power' && b.dist() <= b.range(1, i)) return 'Враг замахивается! Встаньте в стойку или отойдите';
     return 'Над врагом видно, что он задумал. Повторять одно и то же скучно для толпы.';
   }
-  on.do = (a) => { if (!V || V.busy || V.dead || V.paused || (V.tut !== null && !V.list.includes(a))) return; if (!V.b.can(0, a)) { G.sfx('deny'); return toast(why(a)); } V.busy = true; const p = $('.acts'); if (p) p.classList.add('wait'); const t = $('#tip'); if (t) t.textContent = ''; if (V.tut !== null && V.goal && V.goal.includes(a) && V.tut > 0 && ++V.tut === LESSONS) { tutOff(); toast('Обучение пройдено! Теперь доступны все действия'); } V.choose(a); };
+  on.do = (a) => { if (!V || V.busy || V.dead || V.paused || (V.tut !== null && !V.list.includes(a))) return; if (!V.b.can(0, a)) { G.sfx('deny'); return toast(why(a)); } V.busy = true; const p = $('.acts'); if (p) p.classList.add('wait'); const t = $('#tip'); if (t) t.textContent = ''; if (V.tut !== null && ((V.goal && V.goal.includes(a) && V.tut > 0) || ++V.tutAge > 7) && ((V.tutAge = 0), ++V.tut === LESSONS)) { tutOff(); toast('Обучение пройдено! Теперь доступны все действия'); } V.choose(a); };
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'INPUT') return;
     const ok = e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter', esc = e.code === 'Escape';
