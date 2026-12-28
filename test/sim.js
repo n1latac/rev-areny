@@ -18,9 +18,20 @@ const ones = () => ({ str: 1, agi: 1, atk: 1, def: 1, vit: 1, cha: 1, mag: 1 });
   full.weapon = { type: 'sword', tier: 5, up: 0, el: null, v: 'tmpBig' }; const b = new G.Battle(full, G.makeEnemy(full, 1), G.CITIES[0]);
   ok(b.f[0].maxAr === one - G.garbVal('shield', 'tmp', 5) && !b.f[0].armor.shield && !b.f[0].worn.shield, 'щит за большим оружием не защищает и не рисуется');
   ok(full.worn.shield === 'tmp:5' && G.setCount(full, 'tmp') === 6 && b.f[0].tx.dmg === 0.1, 'щит остаётся вещью набора'); ok(b.cost(0, 'normal') > new G.Battle(H({}), G.makeEnemy(full, 1), G.CITIES[0]).cost(0, 'normal'), 'большое оружие тяжелее');
-  ok(!G.partOpen(H({}), 'tmp', 'arms') && G.partOpen(full, 'tmp', 'weapon') && !G.armIds('sword').includes('tmpBig'), 'сет открывается по частям и не лежит на обычной полке');
+  ok(!G.partOpen(H({}), 'tmp', 'arms') && !G.partOpen(H({}, 'sword', { city: 3 }), 'tmp', 'weapon') && G.partOpen(full, 'tmp', 'weapon') && !G.armIds('sword').includes('tmpBig'), 'сет открывается по частям и не лежит на обычной полке');
   const f = G.makeFar(full, 'tmp'); ok(G.setCount(f, 'tmp') === 6 && new G.Battle(H({}), f, G.CITIES[1]).f[1].tx.dmg === 0.1, 'гость из дальних земель дерётся в полном сете');
   delete G.ARMS.tmpBig; delete G.SETS.tmp;
+  // цены и открытие 1.4
+  for (const s in G.SETS) { const S = G.SETS[s]; ok(S.cost > 1 && (S.far ? S.city >= 1 && S.city <= 4 : S.lvl > 1), 'у набора есть цена и открытие: ' + s); for (const k of G.setParts(s)) ok(!G.partOpen(H({}), s, k) && G.partOpen(H({}, 'sword', { level: 22, city: 5 }), s, k), 'часть закрыта в начале и открыта в конце: ' + s + ' ' + k); }
+  ok([1, 2, 3, 4, 5, 6, 7].every((t) => G.topTier(G.reqLevel(t)) === t && (t < 2 || G.topTier(G.reqLevel(t) - 1) === t - 1)), 'ступени брони открываются по порядку');
+  const old = H({}, 'sword', { level: 4, armor: { head: 2, body: 0, arms: 0, legs: 1, shield: 0 }, worn: { head: 'thraex:2' } }); ok(G.garbTier(old, 'thraex', 'head') === 2 && G.derive(old).maxAr > 0, 'купленное в 1.3 не ухудшается');
+  // особая броня на временных записях, настоящие записи G.WEAR не нужны
+  const W0 = G.WEAR; G.WEAR = { tmpA: { slot: 'head', tier: 3, name: 'проба', note: '', fx: { crit: 4, dodge: -2 } }, tmpB: { slot: 'head', tier: 3, name: 'проба', note: '', fx: { hp: 0.1 } } };
+  const w = H({ vit: 10 }, 'sword', { level: 8, gold: 5000 }), hp0 = G.derive(w).maxHp; Object.assign(w, G.dressed(w, 'head', 'wear:tmpB'));
+  ok(w.worn.head === 'wear:tmpB' && w.armor.head === 3 && G.fxOf(w).hp === 0.1 && G.derive(w).maxHp > hp0 && G.armorItem('head', 'wear:tmpB').ar === G.armorVal('head', 3), 'особая броня надевается и действует');
+  ok(G.wearPrice('tmpA') === G.armorPrice('head', 3) && G.wearPrice('tmpB') > G.wearPrice('tmpA') && G.tradeA(w, 'head') === Math.round(G.wearPrice('tmpB') * 0.3), 'цена и зачёт особой брони'); ok(!Object.assign({}, w, G.dressed(w, 'head', 4)).worn.head, 'обычная вещь сменяет особую');
+  let seen = 0; for (let i = 0; i < 600; i++) { const e = G.makeEnemy(H({}, 'sword', { level: 8, city: 2 }), 1); if (G.wearOf(e.worn.head)) { seen++; if (G.wearOf(e.worn.head).tier !== e.armor.head || G.fxOf(e).hp || G.fxOf(e).crit) throw Error('особая броня у врага не облик'); } } ok(seen > 5, 'особая броня встречается у врагов');
+  if (W0) G.WEAR = W0; else delete G.WEAR; ok(G.derive(w).maxAr > 0 && G.fxOf(w).hp === 0, 'без записи вещь считается обычной');
   // особые свойства полных сетов: каждое проверяем настоящим сетом при предсказуемой случайности
   const R = Math.random, suit = (id, st = {}) => { const a = G.ARMS[G.SETS[id].weapon]; return H(Object.assign({ str: 10, agi: 10, atk: 10, def: 10, vit: 10, mag: 10 }, st), a.type, { level: 16, city: 4, weapon: { type: a.type, tier: a.tier, up: 0, el: null, v: G.SETS[id].weapon }, armor: { head: 5, body: 5, arms: 5, legs: 5, shield: 5 }, worn: Object.fromEntries(Object.keys(G.SLOTS).map((x) => [x, id + ':5'])) }); };
   const duel = (id, roll) => { const h = suit(id), d = H({ vit: 40 }, 'sword', { level: 16, armor: { head: 5, body: 5, arms: 5, legs: 5, shield: 5 } }), q = new G.Battle(h, d, G.CITIES[0]); q.f[0].pos = 4; q.f[1].pos = 5; Math.random = () => roll; return q; };
@@ -60,13 +71,13 @@ function fight(h, e, ai) {
   if (t >= 200) throw Error('бесконечный бой');
   return { b, t };
 }
-// Цены как в лавке: старая вещь идёт в зачёт за 30%
+// Цены как в лавке: старая вещь идёт в зачёт за 30%. SET=murm, SET=knight и так далее: бот собирает этот набор, пока части не открыты, берёт обычные вещи
 function shop(h, wt) {
-  const m = G.discount(h), S = process.env.SET; // SET=murm|thraex|secutor|retiar: бот одевается у одной школы
+  const m = G.discount(h), S = process.env.SET;
   for (let go = true; go;) {
     go = false;
-    for (let t = 7; t > h.weapon.tier; t--) { const p = Math.max(0, Math.round(G.weaponPrice(t) * m) - (h.weapon.tr ? 0 : Math.round(G.weaponPrice(h.weapon.tier) * 0.3))); if (G.canWield(h, wt, t) && p <= h.gold) { h.gold -= p; h.weapon = arm({ type: wt, tier: t, up: 0, el: h.weapon.el }); go = true; break; } }
-    for (const s in G.SLOTS) for (let t = 7; t > h.armor[s]; t--) { const P = S ? G.garbPrice : G.armorPrice, p = Math.max(0, Math.round(P(s, t) * m) - (h.armor[s] && !G.TROPHIES[h.worn[s]] ? Math.round(P(s, h.armor[s]) * 0.3) : 0)); if (G.reqLevel(t) <= h.level && p <= h.gold) { h.gold -= p; h.armor[s] = t; if (S) h.worn[s] = S + ':' + t; else delete h.worn[s]; go = true; break; } }
+    for (let t = 7; t > h.weapon.tier; t--) { const p = G.costW(h, t); if (G.canWield(h, wt, t) && p <= h.gold) { h.gold -= p; h.weapon = arm({ type: wt, tier: t, up: 0, el: h.weapon.el }); go = true; break; } }
+    for (const s in G.SLOTS) for (let t = G.topTier(h.level); t > h.armor[s]; t--) { const id = S && G.partOpen(h, S, s) && t === G.garbTier(h, S, s) ? S + ':' + t : t, p = G.costA(h, s, id); if (p <= h.gold) { h.gold -= p; Object.assign(h, G.dressed(h, s, id)); go = true; break; } }
   }
   // лучшего оружия пока не продают: остаток идёт в заточку и стихию
   const w = h.weapon, pay = (x) => { const p = Math.round(x * m); return p <= h.gold && ((h.gold -= p), true); };
