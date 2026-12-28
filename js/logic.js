@@ -31,10 +31,10 @@
   G.skillKeys = (w) => (w.v && !w.tr && G.ARMS[w.v] && G.ARMS[w.v].by) || G.CLASS_STATS[w.type || w];
   G.skill = (s, w) => { const k = G.skillKeys(w); return k.reduce((a, x) => a + s[x], 0) / k.length; }; // у топоров среднее, половинки не округляются
   G.canWield = (h, type, t, v) => t <= 1 || G.skill(h.stats, { type, v }) >= G.NEED[t];
-  // Прибавка к урону. Сила: +2% за очко с любым оружием, а классу, которому она служит, больше (булавам 6%, топорам 3%).
+  // Прибавка к урону. Сила: +2% за очко с любым оружием, а классу, которому она служит, больше (булавам 6%, топорам 4%, ещё 2% топорам даёт живучесть).
   // У героя основное даёт характеристика класса (или половина лучшей боевой, чтобы чужое оружие не было бесполезным), у врагов сила
   G.strAny = (s) => s.str * 0.02;
-  G.power = (f) => { const s = f.stats; if (foe(f)) return 1 + 0.06 * s.str; const k = G.skillKeys(f.weapon); return 1 + 0.06 * Math.max(G.skill(s, f.weapon), Math.max(s.str, s.agi, s.atk) / 2) + (k.includes('str') ? 0 : G.strAny(s)); };
+  G.power = (f) => { const s = f.stats; if (foe(f)) return 1 + 0.06 * s.str; const k = G.skillKeys(f.weapon); return 1 + 0.06 * Math.max(k === G.CLASS_STATS.axe ? (2 * s.str + s.vit) / 3 : G.skill(s, f.weapon), Math.max(s.str, s.agi, s.atk) / 2) + (k.includes('str') ? 0 : G.strAny(s)); };
   // Большое оружие (big в G.ARMS) занимает обе руки: щит надет и считается в наборе, но не защищает и в бою не виден
   G.BIG = { dmg: 0.22, cost: 1.2 };
   G.isBig = (w) => !!(w && !w.tr && G.ARMS[w.v] && G.ARMS[w.v].big);
@@ -80,7 +80,7 @@
   // Любая броня с полки бронника: ступень (число), «школа:ступень» или «wear:ключ»
   G.armorItem = (slot, id) => { const g = G.garb(id), w = G.wearOf(id); return g ? { t: g.t, s: g.s, ar: G.garbVal(slot, g.s, g.t), price: G.garbPrice(slot, g.t, g.s) } : w ? { t: w.tier, w, ar: G.armorVal(slot, w.tier), price: G.wearPrice(id.slice(5)) } : { t: +id, ar: G.armorVal(slot, +id), price: G.armorPrice(slot, +id) }; };
   // Цена для героя: скидка за харизму и зачёт старой вещи (30%). Трофеи остаются у героя, за них зачёта нет
-  G.price = (h, p) => Math.max(1, Math.round(p * G.discount(h)));
+  G.price = (h, p) => (p ? Math.max(1, Math.round(p * G.discount(h))) : 0);
   G.tradeW = (h) => { const w = h.weapon; return w.tr ? 0 : Math.round(G.weaponPrice(w.tier, w.v) * 0.3 + (w.up || 0) * 15); };
   G.tradeA = (h, slot) => { const id = (h.worn || {})[slot]; return h.armor[slot] && !G.TROPHIES[id] ? Math.round(G.armorItem(slot, G.garb(id) || G.wearOf(id) ? id : h.armor[slot]).price * 0.3) : 0; };
   G.costW = (h, t, v) => Math.max(0, G.price(h, G.weaponPrice(t, v)) - G.tradeW(h));
@@ -120,9 +120,13 @@
     const met = G.trophyIds(h.city, 'semi').every((k) => h.trophies.includes(k)); return met && h.wins >= G.WINS_NEEDED ? 'champ' : !met && h.wins >= G.WINS_NEEDED - 1 ? 'semi' : 'norm';
   };
 
+  G.RISE = { hp: 0.4, ar: 0.35, fire: 0.5 }; // второе дыхание последнего чемпиона (rise в js/champs.js): какую долю здоровья и брони он возвращает и какую долю удара добавляет огонь
+  // Здоровье: основу даёт уровень, а каждое следующее очко живучести прибавляет меньше прежнего (первое 10, тридцатое 5). Враги считаются так же
+  G.HP = { base: 44, level: 10, vit: 800, half: 75 };
+  G.vitHp = (s) => G.HP.vit * s.vit / (s.vit + G.HP.half);
   G.derive = (f) => {
     const s = f.stats, x = G.fxOf(f);
-    f.maxHp = Math.round((40 + s.vit * 12 + f.level * 6) * (f.hpMul || 1) * (1 + x.hp));
+    f.maxHp = Math.round((G.HP.base + G.vitHp(s) + f.level * G.HP.level) * (f.hpMul || 1) * (1 + x.hp));
     const big = G.isBig(f.weapon);
     f.maxAr = Object.keys(G.SLOTS).reduce((a, k) => { if (big && k === 'shield') return a; const g = !foe(f) && f.worn && G.garb(f.worn[k]); return a + (g ? G.garbVal(k, g.s, g.t) : G.armorVal(k, f.armor[k])); }, 0) + x.ar;
     f.maxAr = foe(f) ? Math.round(f.maxAr * (skin(f) ? 1.2 : 1)) : G.arOn(f, Math.max(0, f.maxAr));
@@ -131,15 +135,18 @@
     return f;
   };
 
+  G.RULES = 17; // правила характеристик, по которым рос герой. В сохранениях до 1.7 поля rules нет
   G.newHero = (name, look, stats, type = 'sword') => ({
     name, look, stats, level: 1, xp: 0, points: 0, gold: 150, city: 0, wins: 0, totalWins: 0, losses: 0, champion: false,
     weapon: { type, tier: 0, up: 0, el: null }, armor: { head: 0, body: 0, arms: 0, legs: 1, shield: 0 },
-    relics: [], spells: [], potions: 1, trophies: [], bought: [], worn: {}, kept: {},
+    relics: [], spells: [], potions: 1, trophies: [], bought: [], worn: {}, kept: {}, rules: G.RULES,
   });
 
   // Сброс очков в лудусе: первый стоит около половины награды за бой, чтобы на него накопил и неудачник, каждый следующий дороже
-  G.respecPrice = (h) => (40 + 15 * h.level) * (1 + Math.min(4, h.respecs || 0));
-  G.respec = (h) => { for (const k in h.stats) { h.points += h.stats[k] - 1; h.stats[k] = 1; } h.respecs = (h.respecs || 0) + 1; return h; };
+  G.respecPrice = (h) => (h.freeRespec ? 0 : 40 + 15 * h.level) * (1 + Math.min(4, h.respecs || 0));
+  G.respec = (h) => { for (const k in h.stats) { h.points += h.stats[k] - 1; h.stats[k] = 1; } if (h.freeRespec) delete h.freeRespec; else h.respecs = (h.respecs || 0) + 1; return h; };
+  // Живучесть стала скромнее, поэтому герой из прежних версий один раз сбрасывает очки бесплатно. Цена следующих сбросов от этого не растёт
+  G.migrateRules = (h) => { if (!h.rules) { h.rules = G.RULES; if (Object.values(h.stats).some((v) => v > 1)) h.freeRespec = 1; } return h; };
 
   // Какое оружие открывает характеристика: классы и оружие сетов с полем by
   G.statArms = (k) => Object.keys(G.CLASS_STATS).filter((t) => G.CLASS_STATS[t].includes(k)).sort((a, b) => G.CLASS_STATS[a].length - G.CLASS_STATS[b].length).map((type) => ({ type })).concat(Object.keys(G.ARMS).filter((v) => (G.ARMS[v].by || []).includes(k)).map((v) => ({ type: G.ARMS[v].type, tier: G.ARMS[v].tier, v })));
@@ -227,7 +234,7 @@
   G.makeChampion = (i, endless) => {
     const c = G.CHAMPS[i], level = i * 4 + (i ? 4 : 3) + (endless || 0), t = clamp(i + 2, 1, 7);
     return G.derive({
-      name: c.name, say: c.say, level, champ: true, diff: 2, stats: spread(level + G.CHAMP_BOOST[i], c.build), hpMul: [1, 1.5, 1.6, 1.4, 1.6, 1.75][i],
+      name: c.name, say: c.say, level, champ: true, rise: c.rise, diff: 2, stats: spread(level + G.CHAMP_BOOST[i], c.build), hpMul: [1, 1.5, 1.6, 1.4, 1.6, 1.5][i],
       weapon: { type: c.wtype, tier: clamp(i + 1, 0, 7), up: 1, el: c.el || null, tr: c.tr },
       armor: { head: i === 5 ? 0 : t, body: t, arms: t - 1, legs: t, shield: c.wtype === 'spear' ? 0 : t - 1 },
       relics: c.relics.slice(), spells: c.spells.slice(), potions: 1, look: c.look, worn: c.worn,
@@ -332,8 +339,10 @@
       this.push('dmg', { w, hp: amount, ar: toAr, crit: o.crit, src: o.src || 'hit' });
       if (f.hp <= 0) {
         if (this.has(w, 'phoenix') && !f.revived) {
-          f.revived = true; f.hp = Math.round(f.maxHp * 0.35); f.fx = {};
-          this.push('text', { w, text: 'ФЕНИКС!', col: '#ffb02a', big: true });
+          f.revived = true; f.hp = Math.round(f.maxHp * (f.rise ? G.RISE.hp : 0.35)); f.fx = {};
+          if (f.rise) { f.ar = Math.max(f.ar, Math.round(f.maxAr * G.RISE.ar)); f.st = f.maxSt; f.guard = false; }
+          this.push('text', { w, text: f.rise ? 'ВТОРОЕ ДЫХАНИЕ!' : 'ФЕНИКС!', col: '#ffb02a', big: true, rise: f.rise });
+          if (f.rise) this.knock(1 - w, 2);
         } else if (!this.over) { this.over = w === 0 ? 'lose' : 'win'; this.push('ko', { w }); }
       }
       return amount + toAr;
@@ -366,12 +375,15 @@
     }
     heavy(w, a) { return this.f[w].big && SWING.includes(a) ? 1 + G.BIG.dmg : 1; }
     soak(w) { return 1 - G.soakOf(this.f[w].stats); }
+    // Второе дыхание: клинок пылает и обжигает, даже если удар прошёл мимо. Огонь ослабляет магия героя, а стойка и отход не пускают его совсем
+    flame(w, dmg) { const v = 1 - w; if (this.f[w].rise && this.f[w].revived && !this.f[v].guard && !this.over) this.damage(v, dmg * G.RISE.fire, { src: 'burn' }); }
     strike(w, a) {
       const A = this.f[w], v = 1 - w, D = this.f[v], W = G.WEAPONS[A.weapon.type], melee = a !== 'jav';
       if (!chance(this.hit(w, a))) {
         this.push('attack', { w, a, res: 'miss' });
         this.push('text', { w: v, text: 'Мимо!', col: '#fff' });
         if (w === 0) this.cheer(-3); else this.cheer(3);
+        if (melee) this.flame(w, this.base(w) * G.ACTIONS[a].mul * this.soak(v));
         return;
       }
       const crit = a !== 'kick' && chance(5 + W.crit + G.critOf(A.stats) + (this.has(w, 'eye') ? 12 : 0) + A.tx.crit);
@@ -389,6 +401,7 @@
       this.push('attack', { w, a, res: blocked ? 'block' : 'hit', crit });
       const dealt = this.damage(v, dmg, { crit, pen: a === 'power' ? A.tx.pierce : 0, crush: melee && a !== 'kick' && A.weapon.type === 'mace' });
       if (w === 0) this.cheer(blocked ? 1 : crit ? 14 : { quick: 5, normal: 7, power: 13, kick: 6, jump: 9, jav: 6, ult: 0 }[a]);
+      if (melee && !blocked) this.flame(w, dmg);
       if (this.over) return;
       if (melee && a !== 'kick' && this.has(w, 'vamp')) this.heal(w, dealt * 0.12);
       if (melee && this.has(v, 'thorns')) { this.damage(w, dealt * 0.2, { src: 'thorns' }); if (this.over) return; }
@@ -527,6 +540,7 @@
       if (d > this.reach(w)) { o.fwd = 2.5; o.jump = 3; o.quick = 2; o.normal = 3; o.power = 1.5; o.guard = d <= this.range(1 - w, 'normal') && f.last !== 'guard' ? 1.5 : 0; o.jav = 2.5; o.taunt = 0.5; }
       else { o.quick = 3; o.normal = 4.5; o.power = 3; o.kick = edge ? 4 : 1.2; o.guard = f.last === 'guard' ? 0 : 1.8; o.taunt = 0.4; }
       if (this.zones && this.zones.includes(f.pos)) { o.back = 4; o.fwd = (o.fwd || 0) + 3; }
+      if (f.rise && f.revived) { o.guard = 0; o.power = (o.power || 0) * 2; } // вторая фаза: только вперёд, зато замах виден заранее
       if (f.st < f.maxSt * 0.3) o.rest = 5;
       if (f.hp < f.maxHp * 0.35) { o.potion = 6; o.heal = 6; }
       o.fireball = 2.5; o.ice = 2; o.bolt = 2.5;
