@@ -36,7 +36,7 @@
   G.strAny = (s) => s.str * 0.02;
   G.power = (f) => { const s = f.stats; if (foe(f)) return 1 + 0.06 * s.str; const k = G.skillKeys(f.weapon); return 1 + 0.06 * Math.max(k === G.CLASS_STATS.axe ? (2 * s.str + s.vit) / 3 : G.skill(s, f.weapon), Math.max(s.str, s.agi, s.atk) / 2) + (k.includes('str') ? 0 : G.strAny(s)); };
   // Большое оружие (big в G.ARMS) занимает обе руки: щит надет и считается в наборе, но не защищает и в бою не виден
-  G.BIG = { dmg: 0.22, cost: 1.2 };
+  G.BIG = { dmg: 0.18, cost: 1.25 };
   G.isBig = (w) => !!(w && !w.tr && G.ARMS[w.v] && G.ARMS[w.v].big);
   G.bare = (f) => { if (!G.isBig(f.weapon) || !(f.armor.shield || (f.worn && f.worn.shield))) return f; const worn = Object.assign({}, f.worn); delete worn.shield; return Object.assign({}, f, { worn, armor: Object.assign({}, f.armor, { shield: 0 }) }); };
   // Урон обычного удара без учёта защиты врага, для лавки и лудуса
@@ -95,18 +95,38 @@
   G.trophyIds = (city, from) => Object.keys(G.TROPHIES).filter((k) => G.TROPHIES[k].city === city && (!from || G.TROPHIES[k].from === from));
   G.trophyFoe = (id) => { const t = G.TROPHIES[id]; return (t.from === 'semi' ? G.SEMIS : G.CHAMPS)[t.city].name; };
   G.trophyPrice = (id) => { const t = G.TROPHIES[id]; return Math.round((t.slot === 'weapon' ? G.weaponPrice(t.tier) : G.armorPrice(t.slot, t.tier)) * 1.25); };
+  // Приёмы вещей: поля fx, которые меняют сам бой, а не числа. Работают в Battle, словами объяснены в SPECIAL (js/main.js)
+  //   flail  удар проходит мимо стойки, контрудара нет       strip  шанс (%), что удар в стойку сломает её         brace  стойка отталкивает нападающего на столько клеток
+  //   hook   мощный удар подтягивает врага и держит его      shove  мощный удар отбрасывает на столько клеток дальше  root   вас отбрасывают на столько клеток меньше
+  //   toll   шанс (%), что мощный удар оглушит               twice  шанс (%), что быстрый удар попадёт дважды      slip   доля удара мимо брони
+  //   finish прибавка по врагу слабее 40% здоровья           first  прибавка к первому попаданию боя               leap   прибавка к рывку          ult прибавка к РЁВУ ТОЛПЫ
+  //   jolt   крит добавляет молнию этой силы                 omen   столько раз за бой удар врага пройдёт мимо     gaze   шанс (%), что удар в вашу стойку заставит врага замереть
+  //   mock   насмешка удаётся чаще на столько процентов      step   шаг длиннее                                    chill  кто бьёт вблизи, теряет столько сил
+  //   scald  доля урона, которая возвращается ударившему     vkick  пинок отравляет                                spell  прибавка к чарам
+  //   jav    прибавка к урону дротиков                       regen  доля здоровья каждый ход
+  G.PERKS = ['flail', 'strip', 'brace', 'hook', 'shove', 'root', 'toll', 'twice', 'slip', 'finish', 'first', 'leap', 'ult', 'jolt', 'omen', 'gaze', 'mock', 'step', 'chill', 'scald', 'vkick', 'spell', 'jav', 'regen'];
+  G.RELIC_FX = { idol: { cheer: 0.25 }, wind: { leap: 0.4, dodge: 4 }, quiver: { jav: 0.6, acc: 3 }, lotus: { regen: 0.01 } }; // у врагов те же реликвии работают по-старому
+  // Каким характеристикам служит реликвия. Из трёх предложенных хотя бы одна подходит герою
+  const SUIT = { str: ['vamp', 'rage', 'boot'], agi: ['wind', 'eye', 'mirror'], atk: ['eye', 'quiver', 'vamp'], def: ['iron', 'mirror', 'thorns'], vit: ['phoenix', 'thorns', 'iron'], cha: ['idol', 'midas', 'rage'], mag: ['lotus', 'phoenix', 'scholar'] };
+  G.suits = (h) => { const top = Object.keys(SUIT).sort((a, b) => h.stats[b] - h.stats[a]).slice(0, 2); return [...new Set(top.flatMap((k) => SUIT[k]))]; };
+  G.relicOffer = (h) => {
+    const mix = (l) => l.map((k) => [Math.random(), k]).sort((a, b) => a[0] - b[0]).map((x) => x[1]), free = mix(Object.keys(G.RELICS).filter((k) => !h.relics.includes(k))), own = free.find((k) => G.suits(h).includes(k));
+    return mix((own ? [own] : []).concat(free.filter((k) => k !== own)).slice(0, 3));
+  };
   // Свойства действуют только на героя: у боссов те же вещи уже учтены в характеристиках
   G.fxOf = (f) => {
-    const o = { st: 0, mp: 0, ar: 0, hp: 0, dmg: 0, crit: 0, acc: 0, dodge: 0, bleed: 0, cheer: 0, pierce: 0, fury: 0, venom: 0, snare: 0, riposte: 0, siphon: 0 }; if (foe(f) && !f.far) return o; const big = G.isBig(f.weapon), add = (fx) => { for (const k in fx) o[k] += fx[k]; };
+    const o = { st: 0, mp: 0, ar: 0, hp: 0, dmg: 0, crit: 0, acc: 0, dodge: 0, bleed: 0, cheer: 0, pierce: 0, fury: 0, venom: 0, snare: 0, riposte: 0, siphon: 0 }; for (const k of G.PERKS) o[k] = 0; if (foe(f) && !f.far) return o; const big = G.isBig(f.weapon), add = (fx) => { for (const k in fx) o[k] += fx[k]; };
     for (const id of Object.keys(f.worn || {}).filter((k) => !(big && k === 'shield')).map((k) => f.worn[k]).concat((f.weapon && f.weapon.tr) || [])) { const g = G.garb(id); add(g ? G.SETS[g.s].fx : (G.wearOf(id) || G.TROPHIES[id] || {}).fx); }
     const v = f.weapon && !f.weapon.tr && G.ARMS[f.weapon.v]; if (v) add(v.fx);
     for (const s in G.SETS) for (const x of G.setSteps(f, s)) add(x[1]);
+    for (const r of f.relics || []) add(G.RELIC_FX[r]);
     return o;
   };
   // Что даёт сам набор: свойство каждой надетой вещи и достигнутые ступени, без свойств оружия
   G.setFx = (f, s) => { const o = {}, add = (fx, n) => { for (const k in fx) o[k] = (o[k] || 0) + fx[k] * n; }; add(G.SETS[s].fx, Object.keys(f.worn || {}).filter((k) => (G.garb(f.worn[k]) || {}).s === s && !(k === 'shield' && G.isBig(f.weapon))).length); for (const x of G.setSteps(f, s)) add(x[1], 1); return o; };
-  // Оружие сетов живёт на своей вкладке, в обычные полки и к обычным врагам не попадает
+  // Оружие наборов продаётся на той же полке (setArms), но к обычным врагам не попадает
   G.armIds = (type, tier) => Object.keys(G.ARMS).filter((k) => !G.ARMS[k].set && G.ARMS[k].type === type && (tier == null || G.ARMS[k].tier === tier));
+  G.setArms = (type, tier) => Object.keys(G.ARMS).filter((k) => G.ARMS[k].set && G.ARMS[k].type === type && G.ARMS[k].tier === tier);
   G.unlock = (h, city, from) => { const n = G.trophyIds(city, from).filter((k) => !h.trophies.includes(k)); h.trophies.push(...n); return n; };
   // Старые сохранения: трофеи пройденных городов открыты, полубоссов там уже не встретить
   G.migrateTrophies = (h) => {
@@ -196,6 +216,8 @@
   const SCHOOL = { sword: ['murm', 'thraex', 'secutor'], axe: ['provoc', 'thraex'], mace: ['murm', 'secutor'], spear: ['hoplo', 'retiar'] };
   G.purse = (level) => 45 + 27 * level; // награда за равный бой до рёва толпы и добивания
   // diff: 0 лёгкий, 1 равный, 2 опасный
+  // Телосложение под силу бойца: только вид (рисует G.BODY), на числа не влияет
+  const bodyOf = (b) => pick(b.mag ? ['old', 'old', 'lean', ''] : b.str > 3 ? ['big', 'big', 'short', ''] : b.agi > 2 ? ['lean', 'lean', 'short', ''] : b.def > 3 ? ['big', 'short', 'old', ''] : ['lean', 'short', 'old', 'big', '']);
   G.makeEnemy = (hero, diff) => {
     const level = Math.max(1, hero.level + [-1, 0, 1][diff]);
     const build = pick(BUILDS);
@@ -207,11 +229,12 @@
     const w = { type: pick(Object.keys(G.WEAPONS)), tier: clamp(top - (diff === 2 ? 0 : 1), 0, 7), up: 0, el: diff === 2 && level > 6 ? pick(Object.keys(G.ELEMENTS)) : null };
     const alt = G.armIds(w.type, w.tier).filter((k) => !G.ARMS[k].big); if (alt.length && chance(50)) w.v = pick(alt); // только вид: свойства считаются у героя. Большое оружие у врагов бывает лишь в полном сете
     const rich = [0.75, 1, 1.5][diff], pay = [0.75, 1, 1.35][diff]; // за опасный бой опыта в полтора раза больше, монет на треть
+    const body = bodyOf(build), old = body === 'old';
     return G.derive(dress({
       name: pick(G.NAMES) + ' ' + pick(G.NICKS), level, diff, stats: spread(level, build), weapon: w, armor, relics,
       hpMul: [0.85, 0.95, 1.05][diff] + hero.city * 0.07,
       spells: build.mag ? (level > 5 ? ['fireball', 'heal'] : ['fireball']) : [], potions: diff === 2 ? 1 : 0,
-      look: { skin: pick(SKIN), hair: Math.floor(rnd(0, 5)), hairCol: pick(HAIR), beard: Math.floor(rnd(0, 3)), scale: rnd(0.95, 1.08), form: 'human', gl: pick(SCHOOL[w.type]), corrupt: hero.city / 5 },
+      look: { skin: pick(SKIN), hair: old ? pick([0, 0, 1, 3]) : Math.floor(rnd(0, 5)), hairCol: old ? pick(['#c9c4bb', '#a9a49c', '#e6e0d2']) : pick(HAIR), beard: old ? 2 : Math.floor(rnd(0, 3)), scale: rnd(0.95, 1.08), form: 'human', body, gl: pick(SCHOOL[w.type]), corrupt: hero.city / 5 },
       gold: Math.round(G.purse(level) * pay), xp: Math.round(G.xpNeed(level) * 0.85 * rich),
     }));
   };
@@ -295,7 +318,7 @@
     range(w, a) { return this.reach(w, a) + (this.f[w].fx.snare ? 0 : { quick: 2, normal: 2, power: 1, kick: 1 }[a] || 0); }
     cost(w, a) { return Math.round(G.ACTIONS[a].cost * (1 + this.f[w].level * 0.025) * (this.f[w].big && SWING.includes(a) ? G.BIG.cost : 1)); }
     jumpRange(w) { return 5 + (this.has(w, 'wind') ? 1 : 0); }
-    stepRange(w) { return G.stepOf(this.f[w].stats) + (this.has(w, 'wind') ? 1 : 0); }
+    stepRange(w) { return G.stepOf(this.f[w].stats) + (this.has(w, 'wind') ? 1 : 0) + this.f[w].tx.step; }
     can(w, a) {
       const f = this.f[w], d = this.dist(), A = G.ACTIONS[a];
       if (f.st < this.cost(w, a) || (A.mp && f.mp < A.mp)) return false;
@@ -356,6 +379,7 @@
       if (f.fx.hold) return this.push('text', { w, text: 'Упёрся!', col: '#d8e6a0' }); // только что отлетел: следующие два хода его не сдвинуть
       f.fx.hold = { n: 3 };
       if (this.city.ice) n++;
+      n = Math.max(0, n - f.tx.root); if (!n) return this.push('text', { w, text: 'Упёрся!', col: '#d8e6a0' });
       let hitEdge = false;
       for (let i = 0; i < n; i++) {
         const p = f.pos - f.dir;
@@ -369,6 +393,11 @@
         this.damage(w, f.maxHp * 0.11, { src: 'edge', pierce: true });
       }
     }
+    // Крюк: враг оказывается вплотную, теряет силы и не может отойти на своём ходу
+    pull(w, v) {
+      const D = this.f[v], from = D.pos; while (this.dist() > 1) D.pos += D.dir;
+      D.st = Math.max(0, D.st - 14); D.fx.snare = { n: v ? 1 : 2 }; this.push('knock', { w: v, from, to: D.pos, pull: true }); this.push('text', { w: v, text: 'На крюке!', col: '#ffd9a0' });
+    }
     base(w) {
       const f = this.f[w], [a, b] = G.weaponDmg(f.weapon);
       return rnd(a, b) * (1 + f.tx.dmg) * (1 + f.tx.fury * (1 - f.hp / f.maxHp)) * G.power(f) * (this.has(w, 'rage') && f.hp < f.maxHp * 0.35 ? 1.4 : 1);
@@ -379,9 +408,10 @@
     flame(w, dmg) { const v = 1 - w; if (this.f[w].rise && this.f[w].revived && !this.f[v].guard && !this.over) this.damage(v, dmg * G.RISE.fire, { src: 'burn' }); }
     strike(w, a) {
       const A = this.f[w], v = 1 - w, D = this.f[v], W = G.WEAPONS[A.weapon.type], melee = a !== 'jav';
-      if (!chance(this.hit(w, a))) {
+      const lucky = chance(this.hit(w, a)), raven = lucky && a !== 'ult' && D.tx.omen > (D.omens || 0); if (raven) D.omens = (D.omens || 0) + 1;
+      if (!lucky || raven) {
         this.push('attack', { w, a, res: 'miss' });
-        this.push('text', { w: v, text: 'Мимо!', col: '#fff' });
+        this.push('text', raven ? { w: v, text: 'Ворон отвлёк врага!', col: '#c9b6ff', big: true } : { w: v, text: 'Мимо!', col: '#fff' });
         if (w === 0) this.cheer(-3); else this.cheer(3);
         if (melee) this.flame(w, this.base(w) * G.ACTIONS[a].mul * this.soak(v));
         return;
@@ -389,27 +419,40 @@
       const crit = a !== 'kick' && chance(5 + W.crit + G.critOf(A.stats) + (this.has(w, 'eye') ? 12 : 0) + A.tx.crit);
       let dmg = this.base(w) * this.heavy(w, a) * G.ACTIONS[a].mul * (crit ? 1.6 : 1) * this.soak(v);
       if (a === 'kick' && this.has(w, 'boot')) dmg *= 2;
+      const X = A.tx, arm = melee && a !== 'kick'; // приёмы работают от удара самим оружием
+      if (arm) { dmg *= (D.hp < D.maxHp * 0.4 ? 1 + X.finish : 1) * (a === 'jump' ? 1 + X.leap : a === 'ult' ? 1 + X.ult : 1); if (X.first && !A.opened) { dmg *= 1 + X.first; this.push('text', { w, text: 'Первый укол!', col: '#ffe27a' }); } A.opened = true; } else if (a === 'jav') dmg *= 1 + X.jav;
       let counter = false, broken = false, blocked = false;
       if (D.guard && a !== 'ult') {
         if (a === 'kick') { broken = true; D.guard = false; }
         else {
           blocked = true;
-          dmg *= a === 'power' ? 0.2 : 0.4;
-          counter = melee && this.dist() <= Math.max(2, this.reach(v)) && /* копейщика через клетку тоже достаёт */ (a === 'power' || this.has(v, 'mirror'));
+          const over = arm && X.flail; dmg *= over ? (a === 'power' ? 0.5 : 0.8) : a === 'power' ? 0.2 : 0.4; if (over) this.push('text', { w: v, text: 'Мимо стойки!', col: '#ffd9a0' });
+          counter = melee && !over && this.dist() <= Math.max(2, this.reach(v)) && /* копейщика через клетку тоже достаёт */ (a === 'power' || this.has(v, 'mirror'));
         }
       }
       this.push('attack', { w, a, res: blocked ? 'block' : 'hit', crit });
-      const dealt = this.damage(v, dmg, { crit, pen: a === 'power' ? A.tx.pierce : 0, crush: melee && a !== 'kick' && A.weapon.type === 'mace' });
+      const dealt = this.damage(v, dmg, { crit, pen: arm ? 1 - (1 - X.slip) * (1 - (a === 'power' ? X.pierce : 0)) : 0, crush: melee && a !== 'kick' && A.weapon.type === 'mace' });
       if (w === 0) this.cheer(blocked ? 1 : crit ? 14 : { quick: 5, normal: 7, power: 13, kick: 6, jump: 9, jav: 6, ult: 0 }[a]);
       if (melee && !blocked) this.flame(w, dmg);
       if (this.over) return;
       if (melee && a !== 'kick' && this.has(w, 'vamp')) this.heal(w, dealt * 0.12);
       if (melee && this.has(v, 'thorns')) { this.damage(w, dealt * 0.2, { src: 'thorns' }); if (this.over) return; }
+      if (melee && D.tx.scald) { this.damage(w, dealt * D.tx.scald, { src: 'burn' }); if (this.over) return; }
+      if (melee && D.tx.chill) { A.st = Math.max(0, A.st - D.tx.chill); this.push('text', { w, text: 'Стынет от холода', col: '#9fe8ff' }); }
+      if (blocked && arm && chance(X.strip)) { broken = true; counter = false; D.guard = false; }
       if (broken) { D.fx.stun = 1; this.push('text', { w: v, text: 'Стойка сломана!', col: '#ffd23c', big: true }); if (w === 0) this.cheer(12); }
       if (melee && a !== 'kick' && A.tx.siphon && A.mp < A.maxMp) { A.mp = Math.min(A.maxMp, A.mp + A.tx.siphon); this.push('text', { w, text: 'Свет солнца: мана', col: '#ffe27a' }); }
       if (!blocked && a !== 'kick') this.procs(w, v, melee, crit);
+      if (a === 'kick' && X.vkick) { D.fx.poison = { n: 4, d: this.base(w) * 0.12 }; this.push('text', { w: v, text: 'Отравлен', col: '#a5ee5a' }); }
+      if (arm && crit && X.jolt) { this.push('text', { w: v, text: 'Молния!', col: '#bfe4ff', big: true }); this.damage(v, this.base(w) * X.jolt * this.soak(v), { src: 'bolt', pierce: true }); if (this.over) return; }
+      if (a === 'quick' && !blocked && chance(X.twice)) { this.push('text', { w, text: 'Дважды!', col: '#ffe27a' }); this.push('attack', { w, a, res: 'hit' }); this.damage(v, dmg / (crit ? 1.6 : 1) * 0.8, {}); if (this.over) return; }
       if (a === 'kick' || a === 'ult') this.knock(v, a === 'ult' ? 2 : 2 + (this.has(w, 'boot') ? 1 : 0));
-      else if (a === 'power' && !blocked) this.knock(v, 1);
+      else if (a === 'power' && !blocked) { if (X.hook) this.pull(w, v); else this.knock(v, 1 + X.shove); }
+      if (this.over) return;
+      if (a === 'power' && !blocked && chance(X.toll)) { D.fx.stun = 1; this.push('text', { w: v, text: 'Оглушён!', col: '#ffd23c', big: true }); if (w === 0) this.cheer(8); }
+      if (blocked && !broken && melee && chance(D.tx.gaze)) { A.fx.stun = 1; this.push('text', { w, text: 'Окаменел!', col: '#c8d0c0', big: true }); }
+      if (blocked && !broken && melee && !counter && D.tx.brace) this.knock(w, D.tx.brace);
+      if (this.over) return;
       const rip = !counter && blocked && melee && D.tx.riposte && this.dist() <= Math.max(2, this.reach(v)) ? D.tx.riposte : 0; // преторианец отвечает на любой удар в щит, но слабее контрудара
       if ((counter || rip) && !this.over) {
         this.push('text', { w: v, text: rip ? 'Ответный удар!' : 'КОНТРУДАР!', col: '#7fe3ff', big: !rip });
@@ -470,13 +513,13 @@
         case 'taunt': {
           this.push('taunt', { w, text: pick(G.TAUNTS) });
           if (w === 0) this.cheer(12);
-          if (chance(G.tauntOf(f.stats, foe.stats))) { foe.fx.weak = { n: 3 }; foe.st = Math.max(0, foe.st - 10); this.push('text', { w: v, text: 'Вне себя! −15% точности', col: '#ffb0e0' }); }
+          if (chance(G.tauntOf(f.stats, foe.stats) + f.tx.mock)) { foe.fx.weak = { n: 3 }; foe.st = Math.max(0, foe.st - 10 - f.tx.mock / 2); this.push('text', { w: v, text: 'Вне себя! −15% точности', col: '#ffb0e0' }); }
           break;
         }
-        case 'heal': this.push('cast', { w, a }); this.heal(w, G.spellPow('heal', f.stats)); break;
+        case 'heal': this.push('cast', { w, a }); this.heal(w, G.spellPow('heal', f.stats) * (1 + f.tx.spell)); break;
         default: { // боевые заклинания
           this.push('cast', { w, a });
-          const pow = G.spellPow(a, f.stats) * rnd(0.85, 1.15) * (f.last === a ? 0.5 : 1); // то же заклинание подряд враг уже ждёт
+          const pow = G.spellPow(a, f.stats) * (1 + f.tx.spell) * rnd(0.85, 1.15) * (f.last === a ? 0.5 : 1); // то же заклинание подряд враг уже ждёт
           this.damage(v, pow * (foe.guard ? 0.7 : 1), { src: a, pierce: a === 'bolt' });
           if (w === 0) this.cheer(9);
           if (this.over) break;
@@ -527,6 +570,7 @@
           if (e.d) this.damage(w, e.d, { src: k, pierce: k !== 'burn' });
           if (--e.n <= 0) delete f.fx[k];
         }
+        if (f.tx.regen && !this.over && f.hp < f.maxHp) f.hp = Math.min(f.maxHp, f.hp + Math.round(f.maxHp * f.tx.regen)); // лечит молча: всплывать каждый ход незачем
         f.st = Math.min(f.maxSt, f.st + 4); f.mp = Math.min(f.maxMp, f.mp + (this.has(w, 'lotus') ? 7 : 1));
       }
       this.round++;

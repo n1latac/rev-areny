@@ -20,6 +20,7 @@
     poison(c, col) { c.fillStyle = tone(col, -0.75); c.beginPath(); c.arc(0, 0, 21, 0, 7); c.fill(); const g = c.createRadialGradient(4, -5, 1, 0, 0, 19); g.addColorStop(0, tone(col, 0.65)); g.addColorStop(0.45, col); g.addColorStop(1, tone(col, -0.5)); c.fillStyle = g; c.beginPath(); c.arc(0, 0, 18.5, 0, 7); c.fill(); c.fillStyle = 'rgba(255,255,230,.95)'; c.beginPath(); c.ellipse(7, -8, 5, 3.4, -0.7, 0, 7); c.fill(); c.strokeStyle = tone(col, 0.6, 0.8); c.lineWidth = 2; c.beginPath(); c.arc(0, 0, 14.5, 1.3, 2.7); c.stroke(); },
     heal(c, col, v) { glow(c, col, 30, 0.55); if (v % 2) { c.beginPath(); starPath(c, 0, 0, 19, 4.5, 4); } else { c.beginPath(); for (const [x, y, w, h] of [[-5, -16, 10, 32], [-16, -5, 32, 10]]) c.roundRect(x, y, w, h, 3); } c.lineWidth = 4; c.strokeStyle = tone(col, -0.65); c.lineJoin = 'round'; c.stroke(); c.fillStyle = tone(col, 0.35); c.fill(); c.fillStyle = 'rgba(255,255,255,.85)'; c.beginPath(); c.arc(2, -3, 4, 0, 7); c.fill(); },
     gold(c, col, v) { if (v < 2) { c.fillStyle = '#4a1f14'; c.beginPath(); c.arc(0, 0, 21, 0, 7); c.fill(); const g = c.createLinearGradient(12, -18, -12, 18); g.addColorStop(0, '#fff6bd'); g.addColorStop(0.4, '#f5bd38'); g.addColorStop(1, '#a5601a'); c.fillStyle = g; c.beginPath(); c.arc(0, 0, 18.5, 0, 7); c.fill(); c.strokeStyle = 'rgba(110,55,15,.85)'; c.lineWidth = 1.8; c.beginPath(); c.arc(0, 0, 14, 0, 7); c.stroke(); c.fillStyle = 'rgba(110,55,15,.9)'; c.beginPath(); starPath(c, 0, 0, 10, 4.4, 5); c.fill(); } else { glow(c, col, 30, 0.7); c.fillStyle = tone(col, 0.5); c.beginPath(); starPath(c, 0, 0, 27, 3.6, 4); c.fill(); c.fillStyle = '#fff'; c.beginPath(); starPath(c, 0, 0, 14, 3, 4); c.fill(); } },
+    shard(c, col, v) { const q = [[-14, -9, 8, -15, 16, 2, 2, 13], [-16, 2, -2, -13, 15, -5, 5, 12], [-12, -12, 14, -6, 4, 14, -9, 8], [-17, -4, 4, -10, 17, 4, -4, 9]][v]; for (const [f, k] of [['#170d1c', 1.25], [tone(col, -0.45), 1], [col, 0.72]]) { c.fillStyle = f; c.beginPath(); for (let i = 0; i < 8; i += 2) c.lineTo(q[i] * k + (k < 0.8 ? 2 : 0), q[i + 1] * k - (k < 0.8 ? 2 : 0)); c.closePath(); c.fill(); } },
     spark(c, col) { for (const [f, k] of [['rgba(120,30,20,.5)', 1], [col === '#fff' ? '#ffe9b0' : col, 0.66], ['#fff', 0.3]]) { c.fillStyle = f; c.beginPath(); c.moveTo(20 * k + 8, 0); c.lineTo(8, 9 * k); c.lineTo(8 - 38 * k, 0); c.lineTo(8, -9 * k); c.fill(); } },
   };
   function blob(c, R, v) { for (let i = 0; i <= 14; i++) { const a = i / 14 * TAU, q = R * (0.86 + 0.16 * Math.sin(a * 3 + v * 2)); i ? c.lineTo(Math.cos(a) * q, Math.sin(a) * q) : c.moveTo(Math.cos(a) * q, Math.sin(a) * q); } }
@@ -33,6 +34,7 @@
     if (p.sd === undefined) p.sd = Math.random(); // своё зерно, чтобы частицы не были близнецами
     const v = Math.floor(p.sd * 4), vx = p.vx || 0, vy = p.vy || 0, sp = Math.hypot(vx, vy), a0 = c.globalAlpha, spr = sprite(kind, p.col, kind === 'spark' ? 0 : v), late = (k) => a0 * Math.min(1, (1 - q) * k);
     if (kind === 'blood') { c.globalAlpha = late(3); if (!sp && p.y > G.GROUND) put(c, spr, p.x, p.y, p.r * (1.5 + p.sd), 0, 1.5, 0.34); else put(c, spr, p.x, p.y, p.r * 1.05, Math.atan2(vy, vx), 1 + Math.min(1.5, sp * 2.4), 1 / (1 + Math.min(0.6, sp))); }
+    else if (kind === 'shard') { c.globalAlpha = late(5); const down = p.y > G.GROUND; put(c, spr, p.x, p.y, p.r * 1.3, p.sd * 6 + (down ? 0 : p.t * 0.012 * (v % 2 ? 1 : -1)), 1, down ? 0.5 : 1); }
     else if (kind === 'dust') { c.globalAlpha = a0 * (1 - q) * 0.9; put(c, spr, p.x, p.y, p.r * (1.6 + q * 3.4), p.sd * 6 + q); }
     else if (kind === 'fire') { c.globalAlpha = late(2.2); put(c, spr, p.x + Math.sin(p.t / 70 + p.sd * 9) * 2, p.y, p.r * (1.75 - q * 1.15), vx * 0.9, 1, 1 + 0.2 * Math.sin(p.t / 45 + p.sd * 9)); }
     else if (kind === 'frost') { c.globalAlpha = late(2.4); put(c, spr, p.x, p.y, p.r * 1.35 * (1 - q * 0.35), p.sd * 6 + p.t * 0.003 * (v % 2 ? 1 : -1)); }
@@ -55,23 +57,25 @@
   }
   const SW = { // углы хвоста и головы, радиус, толщина
     quick: [-1.2, 0.5, 138, 26], normal: [-2.3, 0.35, 158, 42], power: [-2.9, 0.62, 170, 62], jump: [-2.0, 0.85, 166, 50], ult: [-3.3, 0.68, 184, 84],
+    // топор метёт по кругу (последнее число сплющивает дугу в плоскость земли), булава падает отвесно
+    axenormal: [-2.9, 0.25, 160, 46, 0.4], axepower: [-6.2, 0.3, 172, 60, 0.36], axeult: [-6.5, 0.4, 188, 84, 0.38], macenormal: [-2.3, 0.8, 152, 52], macepower: [-2.5, 0.95, 162, 74], maceult: [-2.8, 0.95, 178, 92], swordpower: [-3.1, 0.8, 174, 54],
   };
   // k: 1 в начале взмаха, 0 в конце; a: действие (quick, normal, power, jump, ult)
   G.drawTrail = (c, x, dir, k, weapon, a) => {
     k = cl(k); if (!k) return; const q = 1 - k, el = weapon.el || (a === 'ult' ? 'ult' : 'steel'), C = EL[el], sp = weapon.type === 'spear', head = cl(q / 0.5), tail = cl((q - 0.3) / 0.7), al = Math.min(1, k * 2.6), big = a === 'ult' ? 1.5 : a === 'power' ? 1.2 : 1, far = G.twoHand && G.twoHand(weapon) ? 1.18 : 1; // большое оружие чертит дугу шире
     c.save(); c.translate(x, G.GROUND - 148); c.scale(dir * far, far); c.lineCap = 'round';
-    if (sp && a !== 'power' && a !== 'ult' && a !== 'jump' || a === 'quick') { // выпад: клин и линии скорости
-      const L0 = 30 + tail * 110, L1 = 80 + head * (sp ? 185 : 115), y = 14; c.globalAlpha = al * 0.9;
+    const type = weapon.type; if (sp || a === 'quick' && type !== 'axe' && type !== 'mace') { // выпад: клин и линии скорости
+      const L0 = 30 + tail * 110, L1 = 80 + head * (sp ? 185 * (big > 1 ? 1.22 : 1) : 115), y = sp && a !== 'quick' ? (big > 1 ? 46 : 28) : 14; c.globalAlpha = al * 0.9;
       for (const [col, h, d] of [[C[2], 17, 0], [C[1], 11, 9], [C[0], 5, 18]]) { c.fillStyle = col; c.globalAlpha = al * (h === 17 ? 0.45 : 0.9); c.beginPath(); c.moveTo(L0 + d, y); c.quadraticCurveTo((L0 + L1) / 2, y - h, L1 - d * 0.4, y); c.quadraticCurveTo((L0 + L1) / 2, y + h * 0.8, L0 + d, y); c.fill(); }
       c.strokeStyle = C[1]; c.lineWidth = 2.4; c.globalAlpha = al * 0.75; c.beginPath(); for (let i = 0; i < 6; i++) { const yy = y + (i - 2.5) * 11, s = L0 + hs(i) * 50; c.moveTo(s, yy); c.lineTo(s + (L1 - L0) * (0.25 + hs(i + 7) * 0.35), yy * 0.8 + 3); } c.stroke();
       c.globalAlpha = al * head; c.fillStyle = C[0]; c.beginPath(); starPath(c, L1, y, 24 * k + 8, 4, 4, 0); c.fill(); deco(c, el, (s) => [L0 + (L1 - L0) * s, y - 8 + Math.sin(s * 9) * 9], q, al, 1);
     } else {
-      const [s0, s1, R, w] = SW[a] || SW.normal, a1 = s0 + (s1 - s0) * head, a0 = s0 + (s1 - s0) * tail * 0.85; c.globalAlpha = al * 0.4;
+      const [s0, s1, R, w, flat] = SW[type + a] || SW[a] || SW.normal; if (flat) { c.translate(0, 26); c.scale(1, -flat); } const a1 = s0 + (s1 - s0) * head, a0 = s0 + (s1 - s0) * tail * 0.85; c.globalAlpha = al * 0.4;
       c.globalAlpha = al * 0.66; c.fillStyle = C[2]; sickle(c, R + 2, w, a0, a1, 0.3, 11); c.fill(); c.globalAlpha = al * 0.85; c.fillStyle = C[1]; sickle(c, R, w * 0.62, a0 + 0.06, a1, 0.35, 23); c.fill(); c.globalAlpha = al; c.fillStyle = C[0]; sickle(c, R - 2, w * 0.24, a0 + 0.16, a1, 0.3, 37); c.fill();
       c.strokeStyle = C[0]; for (let i = 0; i < 4 * big; i++) { const r = R - w * (0.5 + 0.2 * i), b = a0 + (a1 - a0) * (0.25 + hs(i) * 0.3); c.globalAlpha = al * 0.55; c.lineWidth = 1.4 + hs(i + 3) * 1.6; c.beginPath(); c.arc(0, 0, r, b, Math.max(b, a1 - 0.05 - hs(i + 9) * 0.3)); c.stroke(); }
       if (a === 'ult') { c.globalAlpha = al * 0.8; c.fillStyle = C[2]; sickle(c, R + 34, 22, a0 + 0.2, a1 - 0.12, 0.5, 5); c.fill(); c.fillStyle = C[0]; sickle(c, R + 32, 9, a0 + 0.3, a1 - 0.14, 0.5, 8); c.fill(); }
       deco(c, el, (s, o) => { const b = a0 + (a1 - a0) * s; return [Math.cos(b) * (R + o), Math.sin(b) * (R + o)]; }, q, al, big);
-      if ((a === 'power' || a === 'ult' || a === 'jump') && q > 0.42) { // удар в землю
+      if (!flat && (a === 'power' || a === 'ult' || a === 'jump' || type === 'mace' && a !== 'quick') && q > 0.42) { // удар в землю
         const e = (q - 0.42) / 0.58, X = Math.cos(s1) * R * 0.86, Y = 150 / far; c.globalAlpha = (1 - e) * 0.9; c.strokeStyle = C[1]; c.lineWidth = 7 * (1 - e) + 1; c.beginPath(); c.ellipse(X, Y, (30 + e * 85) * big, (7 + e * 17) * big, 0, 0, 7); c.stroke();
         for (let i = 0; i < 9; i++) { const b = -PI + PI * (i + 0.5) / 9, l = (18 + hs(i + 2) * 40) * big; const X0 = X + Math.cos(b) * (18 + e * 60), Y0 = Y + Math.sin(b) * (4 + e * 30); c.fillStyle = i % 2 ? C[0] : C[1]; c.beginPath(); c.moveTo(X0 - Math.sin(b) * 4, Y0 + Math.cos(b) * 4); c.lineTo(X0 + Math.cos(b) * l * (1 - e * 0.5), Y0 + Math.sin(b) * l * (1 - e * 0.5)); c.lineTo(X0 + Math.sin(b) * 4, Y0 - Math.cos(b) * 4); c.fill(); }
       }

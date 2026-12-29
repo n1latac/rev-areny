@@ -128,6 +128,8 @@
     return K;
   };
 
+  G.D.art = { R, ELS, rgba, sp, poly, ell, box, star, kit }; // этим же набором рисуются реликвии (relics.js)
+
   // ---------- Мечи ----------
   const wave = (L) => { const t = []; for (let x = 12; x <= L - 14; x += 6) t.push([x, -(7.6 - x * 0.018) + Math.sin(x / 5.4) * 2.5]); const b = []; for (let x = L - 14; x >= 12; x -= 6) b.push([x, (7.6 - x * 0.018) + Math.sin(x / 5.4) * 2.5]); return [[8, -8, 1], ...t, [L, 0, 1], ...b, [8, 8, 1]]; };
   const sword = [

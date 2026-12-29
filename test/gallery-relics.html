@@ -1,0 +1,6 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Галерея: реликвии</title>
+<style>body{margin:0;background:#cdb48a;font:15px Trebuchet MS,sans-serif;color:#2a1b1b}#o{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;padding:8px}#o div{background:#f3e3bd;border:2px solid #6a4a2a;text-align:center;padding:6px}canvas{display:inline-block;vertical-align:bottom}</style></head><body><div id="o"></div>
+<script src="../js/data.js"></script><script src="../js/champs.js"></script><script src="../js/logic.js"></script>
+<script src="../js/draw/core.js"></script><script src="../js/draw/poses.js"></script><script src="../js/draw/weapons.js"></script><script src="../js/draw/relics.js"></script>
+<script>for (const k in G.RELICS) { const d = document.createElement('div'); for (const s of [150, 44, 24]) { const cv = document.createElement('canvas'); cv.width = cv.height = s; d.append(cv); G.iconRelic(cv, k); } d.append(document.createElement('br'), G.RELICS[k][0]); document.getElementById('o').append(d); }</script></body></html>

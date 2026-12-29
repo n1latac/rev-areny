@@ -392,9 +392,9 @@
   };
   // ---------- Торс ----------
   // b масса 0..1, tw скрутка, bx вдох, e припуск под броню
-  function torsoPath(b, tw, bx, e = 0, fem = 0) {
-    const N = -(16.5 + 23 * b) + 8 * tw - e, X = 15.5 + 19 * b - 4 * tw + e, y = -bx, w = fem * 3;
-    return sm([[-8, -82 + y], [N + 10, -78 - 3 * b + y], [N, -71 + y], [N - 2, -57 + y], [N + 4 + w, -40 + y], [-(15 + 8 * b) - e + w, -22], [-(15.5 + 5 * b) - e + w, -10], [-20 - e - w * 0.7, 3], [-12, 13], [8, 14], [20 + e + w * 0.7, 4], [15.5 + 5 * b + e - w, -10], [16 + 7 * b + e - w, -23], [X + 1 - w, -42 + y], [X + 3, -57 + y], [X - 1, -70 + y], [X - 9, -78 - 2 * b + y], [11, -83 + y]]);
+  function torsoPath(b, tw, bx, e = 0, fem = 0, fat = 0) {
+    const N = -(16.5 + 23 * b) + 8 * tw - e, X = 15.5 + 19 * b - 4 * tw + e, y = -bx, w = fem * 3 - fat * 3, B = fat * 9;
+    return sm([[-8, -82 + y], [N + 10, -78 - 3 * b + y], [N, -71 + y], [N - 2, -57 + y], [N + 4 + w, -40 + y], [-(15 + 8 * b) - e + w, -22], [-(15.5 + 5 * b) - e + w, -10], [-20 - e - w * 0.7, 3], [-12, 13], [8, 14], [20 + e + w * 0.7, 4], [15.5 + 5 * b + e - w + B, -8], [16 + 7 * b + e - w + B, -23], [X + 1 - w + B * 0.35, -42 + y], [X + 3, -57 + y], [X - 1, -70 + y], [X - 9, -78 - 2 * b + y], [11, -83 + y]]);
   }
   // Мускулатура нагого торса
   function muscles(pl, K, a = 1) {
@@ -890,6 +890,9 @@
   const KITS = {};
   const BANK = new Map(), LN = 8; let ID = '', PX = 1, budget = 0, spare = 0, total = 0, stamp = 0, WARM = false, FLASH = false; // FLASH: вспышка от удара
   const R = document.createElement('canvas'), rc = R.getContext('2d');
+  // Реликвии на поясе: до шести, висят на шнурках по обе стороны от пряжки
+  const HUNG = [[20, 13, 23], [-14, 12, 22], [10, 21, 21], [-24, 17, 20], [27, 24, 19], [-6, 25, 19]], hung = (f) => (f.relics || []).filter((k) => G.RELIC_ART && G.RELIC_ART.includes(k)).slice(0, 6);
+  function charms(f) { hung(f).map((k, i) => [k, ...HUNG[i]]).reverse().forEach(([k, x, y, s]) => { line(`M${x * 0.92},-1 L${x},${y - s * 0.34}`, '#241211', 3); line(`M${x * 0.92},-1 L${x},${y - s * 0.34}`, '#b07a48', 1.3); c.save(); c.translate(x, y); G.drawRelic(c, k, s); c.restore(); }); }
   function bake(b, far, K, l, fn) {
     const k = document.createElement('canvas'), w = (k.width = Math.max(2, Math.ceil((b[2] - b[0]) * PX))), h = (k.height = Math.max(2, Math.ceil((b[3] - b[1]) * PX))), o = [c, lx, ly, T, S];
     c = k.getContext('2d'); c.setTransform(PX, 0, 0, PX, -b[0] * PX, -b[1] * PX); c.lineJoin = c.lineCap = 'round'; const a = (l * TAU) / LN; lx = cos(a); ly = sin(a); T = 0; S = { dyn: REST, K }; fn();
@@ -938,14 +941,24 @@
   const WARMED = new Map();
   const STEP = 0.14, statics = new Set(Object.values(G.POSES));
 
+  // Сорванная броня: шлем, кираса и маника уже лежат на песке. Чемпионы теряют только то, что не приросло к телу
+  const LOST = { human: ['head', 'body', 'arms'] }, stripped = (f, form) => { const lose = LOST[form] || LOST.human, armor = Object.assign({}, f.armor), worn = Object.assign({}, f.worn); for (const k of lose) { armor[k] = 0; delete worn[k]; } return Object.assign({}, f, { armor, worn }); };
+  G.loses = (f) => (KITS[f.look.form] ? [] : LOST.human).filter((k) => (f.worn && f.worn[k]) || f.armor[k]);
+  // Вмятины и рубцы поверх уже нарисованной части: [x, y, угол, длина]; вмятина, если длина отрицательна
+  const dents = (list, al = 1) => { c.save(); c.globalCompositeOperation = 'source-atop'; for (const [x, y, a, l] of list) fr(x, y, a, 1, 1, () => { if (l < 0) { fill(ell(0, 0, -l, -l * 0.72), '#170d1c', 0.42 * al); fill(ell(1.2, 1.4, -l * 0.7, -l * 0.46), '#fff2d0', 0.2 * al); line(`M${l},0 Q0,${-l * 0.95} ${-l},0`, '#fff2d0', 1.1, 0.6 * al); } else { fill(`M${-l},0 Q0,-3.4 ${l},0 Q0,2.6 ${-l},0Z`, '#170d1c', 0.85 * al); line(`M${-l * 0.8},2 Q0,3.8 ${l * 0.8},2`, '#fff2d0', 1, 0.6 * al); } }); c.restore(); };
+  const HURT = { torso: [[-14, -56, 0.7, 13], [12, -48, -0.9, 10], [-4, -26, 0.3, -8], [14, -24, 0.9, 8], [-22, -36, -0.5, -6]], head: [[-6, -40, 0.8, 12], [14, -38, -0.6, -6], [-24, -18, 0.3, -5], [22, -14, 1.1, 9]], leg: [[2, 62, 0.8, 8], [-3, 78, -0.5, -4.5]], arm: [[2, 46, 0.7, 7], [-3, 22, -0.4, -4]], paul: [[-8, -14, 0.7, 10], [6, -6, -0.8, -5]] };
+  const ell = (x, y, rx, ry) => { const q = new Path2D(); q.ellipse(x, y, rx, ry, 0, 0, TAU); return q; };
+
   G.drawFighter = (ctx, f, p, o = {}) => {
+    const form0 = f.look.form, BD = KITS[form0] ? null : G.BODY[f.look.body], wreck = o.wreck || 0; if (wreck > 1 && !KITS[form0]) f = stripped(f, form0);
+    const isStill = statics.has(p); if (BD && p.st) { p = Object.assign({}, p); for (const k in BD.st) p[k] += BD.st[k] * p.st; }
     const look = f.look, A = Object.assign({ head: 0, body: 0, arms: 0, legs: 0, shield: 0 }, f.armor, f.worn), kit = KITS[look.form] || {}, special = !!KITS[look.form], dir = o.dir || 1, sc = (look.scale || 1) * (o.scale || 1), cr = look.corrupt || 0;
-    const str = f.stats && f.stats.str != null ? f.stats.str : 4, b = kit.b != null ? kit.b : clamp(1 - Math.exp(-str / 9), 0, 1), bx = (o.breath || 0) * 1.5, wt = o.noWeapon ? null : f.weapon, live = o.time != null && !statics.has(p);
+    const str = f.stats && f.stats.str != null ? f.stats.str : 4, b = kit.b != null ? kit.b : clamp((1 - Math.exp(-str / 9)) * (BD ? BD.b[1] : 1) + (BD ? BD.b[0] : 0), 0, 1), bx = (o.breath || 0) * 1.5, wt = o.noWeapon ? null : f.weapon, live = o.time != null && !isStill;
     const c0 = c, l0 = lx, l1o = ly; c = ctx; T = o.time || 0; lx = 0.8 * dir; ly = -0.6; stamp++; budget = o.bake != null ? o.bake : live ? 2 : 1e9; spare = o.bake === 0 && !WARM ? 1 : 0; if (!(stamp % 60)) sweep();
     const mt = ctx.getTransform(); PX = clamp(Math.ceil(hyp(mt.a, mt.b) * (ctx.canvas.qk || 1) * sc * 4) / 4, 0.5, 3); // qk: части не печём заново, когда main.js снижает чёткость холста
-    ID = [look.form, look.skin, look.hair, look.hairCol, look.beard, cr, look.patch, look.gl, look.fem, look.noHorn, look.cape, b.toFixed(2), A.head, A.body, A.arms, A.legs, wt ? 1 : 0, PX].join() + '|';
+    ID = [look.body, wreck, look.form, look.skin, look.hair, look.hairCol, look.beard, cr, look.patch, look.gl, look.fem, look.noHorn, look.cape, b.toFixed(2), A.head, A.body, A.arms, A.legs, wt ? 1 : 0, PX].join() + '|';
     // тело облика: tw скрутка плеч
-    const body = (tw) => { const K = Object.assign({ b, tw, bx: 0, N: -(16.5 + 23 * b) + 8 * tw, X: 15.5 + 19 * b - 4 * tw, T: (x, y) => [x, y], ga: 0.52 + 1.02 * b, gl: 0.63 + 0.74 * b, hs: 0.6, hy: -1.5, cr, A, f, look, lean: 0, lie: 0, mood: o.mood }, kit); if (kit.setup) kit.setup(K); K.fem = look.fem ? 1 : 0; K.pl = K.skin ? pal(K.skin) : skinPal(look); K.tp = (e) => torsoPath(K.b, tw, 0, e, K.fem); return K; };
+    const body = (tw) => { const K = Object.assign({ b, tw, bx: 0, N: -(16.5 + 23 * b) + 8 * tw, X: 15.5 + 19 * b - 4 * tw, T: (x, y) => [x, y], ga: 0.52 + 1.02 * b, gl: 0.63 + 0.74 * b, hs: 0.6 * (BD ? BD.hs : 1), fat: BD ? BD.fat : 0, hy: -1.5, cr, A, f, look, lean: 0, lie: 0, mood: o.mood }, kit); if (kit.setup) kit.setup(K); K.fem = look.fem ? 1 : 0; K.pl = K.skin ? pal(K.skin) : skinPal(look); K.tp = (e) => torsoPath(K.b, tw, 0, e, K.fem, K.fat || 0); return K; };
     const K = body(p.tw || 0), K0 = body(0), pl = K.pl;
     // ноги
     let { nl, nk, fl, fk } = p, gn = p.gn == null ? 1 : p.gn, gf = p.gf == null ? 1 : p.gf, ln = p.ln, na = p.na, fa = p.fa;
@@ -966,12 +979,12 @@
     // --- части ---
     const armS = (far, bend, oq) => {
       const v = Math.round(bend / STEP), a2 = v * STEP, el = [0, ua], ha = [sin(a2) * la, ua + cos(a2) * la], g = K.ga, mg = (kit.mg || 7) + 13 * g + ((KILT[A.arms] && KILT[A.arms].ax) || 0), hd = far ? 27 : 8;
-      return spr('arm' + (far ? oq : ''), v, () => [Math.min(0, ha[0] - hd * 0.6) - mg, -mg - 4, Math.max(0, ha[0] + hd * Math.max(0, sin(a2))) + mg, Math.max(ua, ha[1] + hd * Math.max(0, cos(a2))) + mg], K0, () => armPart(K0, { sh: [0, 0], el, ha, a1: 0, a2, far, g, op: oq * 0.25 }), far);
+      return spr('arm' + (far ? oq : ''), v, () => [Math.min(0, ha[0] - hd * 0.6) - mg, -mg - 4, Math.max(0, ha[0] + hd * Math.max(0, sin(a2))) + mg, Math.max(ua, ha[1] + hd * Math.max(0, cos(a2))) + mg], K0, () => { armPart(K0, { sh: [0, 0], el, ha, a1: 0, a2, far, g, op: oq * 0.25 }); if (wreck === 1 && A.arms) dents(HURT.arm.slice(1)); }, far);
     };
-    const legS = (far, bend) => { const v = Math.round(bend / STEP), a2 = -v * STEP, k = [0, L1], ft = [sin(a2) * L2, L1 + cos(a2) * L2], g = K.gl, mg = (kit.mg ? 4 : 6) + 15 * g; return spr('leg', v, () => [Math.min(0, ft[0]) - mg, -mg - 2, mg, Math.max(L1, ft[1]) + mg * 0.6], K0, () => legPart(K0, { h: [0, 0], k, ft, a1: 0, a2, far, g }), far); };
+    const legS = (far, bend) => { const v = Math.round(bend / STEP), a2 = -v * STEP, k = [0, L1], ft = [sin(a2) * L2, L1 + cos(a2) * L2], g = K.gl, mg = (kit.mg ? 4 : 6) + 15 * g; return spr('leg', v, () => [Math.min(0, ft[0]) - mg, -mg - 2, mg, Math.max(L1, ft[1]) + mg * 0.6], K0, () => { legPart(K0, { h: [0, 0], k, ft, a1: 0, a2, far, g }); if (wreck && A.legs) bone([0, 0], 0, 1, () => dents(HURT.leg.map(([x, y, a, l]) => [x + sin(a2) * (y - L1), L1 + cos(a2) * (y - L1), a, l]))); }, far); };
     // спрайт поворачивается так, чтобы конец конечности точно попал в запястье или щиколотку
     const place = (q, end, a1, sprA2, u, l, fn) => { const e = Math.atan2(sin(sprA2) * l, u + cos(sprA2) * l), t = ang(q, end); fr(q[0], q[1], -(t - e), 1, 1, fn); };
-    const arm = (far) => { const q = far ? fS : nS, h = far ? fH : nH, a1 = far ? fa : na, bd = far ? fe : ne; place(q, h, a1, Math.round(bd / STEP) * STEP, ua, la, () => armS(far, bd, far ? Math.round(clamp(op, 0, 1) * 4) : 0)); const pr = special ? ln * 0.65 - a1 * 0.15 : ln * 0.8 + clamp(a1, -1, 2.6) * -0.22; if (kit.paul || lvl(A.body) >= 2 || A.arms === 'net' || cr > 0.68) fr(q[0], q[1] - 1, pr, 1, 1, () => spr('paul', 0, kit.pbox || (far ? [-26, -46, 40, 32] : [-44, -50, 28, 32]), K0, () => (kit.paul ? kit.paul(K0, far) : paulPart(K0, far)), far)); };
+    const arm = (far) => { const q = far ? fS : nS, h = far ? fH : nH, a1 = far ? fa : na, bd = far ? fe : ne; place(q, h, a1, Math.round(bd / STEP) * STEP, ua, la, () => armS(far, bd, far ? Math.round(clamp(op, 0, 1) * 4) : 0)); const pr = special ? ln * 0.65 - a1 * 0.15 : ln * 0.8 + clamp(a1, -1, 2.6) * -0.22; if (kit.paul || lvl(A.body) >= 2 || A.arms === 'net' || cr > 0.68) fr(q[0], q[1] - 1 + (wreck === 1 ? 2.5 : 0), pr + (wreck === 1 ? (far ? 0.12 : -0.26) : 0), 1, 1, () => spr('paul', 0, kit.pbox || (far ? [-26, -46, 40, 32] : [-44, -50, 28, 32]), K0, () => { if (kit.paul) kit.paul(K0, far); else paulPart(K0, far); if (wreck === 1) dents(HURT.paul); }, far)); };
     const over = kit.foot ? kit.footOver : legLow(A.legs) >= 2;
     const leg = (far) => {
       const h = far ? hF : hN, k = far ? fK : nK, ft = far ? fF : nF, air = far ? fA : nA, a1 = ang(h, k), a2 = ang(k, ft), ra = air ? clamp(-a2 * 0.8, -1.5, 0.7) : 0;
@@ -980,7 +993,7 @@
     };
     // --- сборка ---
     // фильтр яркости на каждой части стоил бы сотни миллисекунд, поэтому вспышку даёт сложение цвета
-    ctx.save(); FLASH = !!ctx.filter && ctx.filter !== 'none'; if (FLASH) ctx.filter = 'none'; ctx.translate(o.x || 0, o.y || 0); ctx.scale(sc * dir, sc);
+    ctx.save(); FLASH = !!ctx.filter && ctx.filter !== 'none'; if (FLASH) ctx.filter = 'none'; ctx.translate(o.x || 0, o.y || 0); const tu = p.sp ? cos(p.sp) : 1, li = Math.min(1, Math.abs(p.rot || 0) / H), gx = BD ? lerp(BD.sx, BD.sy, li) : 1, gyy = BD ? lerp(BD.sy, BD.sx, li) : 1; ctx.scale(sc * dir * gx * (Math.abs(tu) < 0.2 ? 0.2 * (Math.sign(tu) || 1) : tu), sc * gyy);
     if (!o.noShadow) { const s = 1 - clamp(-(p.y || 0) / 260, 0, 0.5); ctx.fillStyle = '#1c1030'; for (const [a, k] of [[0.2, 1.18], [0.3, 0.9]]) { ctx.globalAlpha = a * s; ctx.beginPath(); ctx.ellipse(hx + rot * 58 - dir * 5, 3, (52 + Math.abs(nF[0] - fF[0]) * 0.22 + lie * 48 + (kit.shadow || 0)) * k * s, 11 * k, 0, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1; }
     // rot поворачивает и свет: лёжа боец освещён с той же стороны экрана
     fr(hx, (p.y || 0) - lie * 24, rot, 1, 1, () => fr(0, hip, 0, 1, 1, () => {
@@ -990,17 +1003,17 @@
       if (cp) { const a = Tt(K.N + 4, -73), ph = Math.floor(((T / 520 / TAU) % 1) * 20), Ln = (K.capeLen || 118) + 14; c.save(); c.translate(a[0], a[1]); c.transform(1 - lie * 0.7, 0, clamp(D.bx * 0.52, -1, 1), 1 - Math.abs(D.bx) * 0.12 + D.by * 0.1, 0, 0); c.translate(-(K0.N + 4), 73); spr('cape', ph, [K0.N - 44, -84, K0.X + 6, -73 + Ln + 12], K0, () => { T = (ph / 20) * TAU * 520; cape(cp, K0, (KILT[A.body] && KILT[A.body].rag) || (A.body === 7 || cr > 0.7 ? 1 : 0)); }); c.restore(); }
       arm(true); if (kit.farFx) kit.farFx(V, fH, fa + fe, op); leg(true); leg(false);
       const tq = Math.round((p.tw || 0) * 5);
-      fr(0, 0, ln, 1, 1 + bx / 67, () => { spr('torso', tq, kit.tbox || [K0.N - 20, -97, K0.X + 20, 30], K0, () => torsoPart(body(tq / 5))); if (kit.live) kit.live(K); else if (A.body === 7) glow(7.4, -61.6, 22, EMB, 0.35 * pulse()); });
-      fr(0, 0, kit.waist ? 0 : ln * 0.35, 1, 1, () => V.sway('w', 0, 0.3, () => spr('waist', 0, kit.wbox || [-36, -18, 42, 50], K0, () => (kit.waist ? kit.waist(K0) : waist(typeof A.body === 'string' ? A.body : typeof A.legs === 'string' && !A.legs.startsWith('wear:') && A.body < 5 ? A.legs : Math.max(A.body, legLvl(A.legs)), K0)))));
+      fr(0, 0, ln, 1, 1 + bx / 67, () => { spr('torso', tq, kit.tbox || [K0.N - 20, -97, K0.X + 20, 30], K0, () => { torsoPart(body(tq / 5)); if (wreck && (A.body || special)) dents(HURT.torso); }); if (kit.live) kit.live(K); else if (A.body === 7) glow(7.4, -61.6, 22, EMB, 0.35 * pulse()); });
+      fr(0, 0, kit.waist ? 0 : ln * 0.35, 1, 1, () => V.sway('w', 0, 0.3, () => spr('waist' + (kit.waist ? '' : hung(f)), 0, kit.wbox || [-36, -18, 42, 50], K0, () => { if (kit.waist) return kit.waist(K0); waist(typeof A.body === 'string' ? A.body : typeof A.legs === 'string' && !A.legs.startsWith('wear:') && A.body < 5 ? A.legs : Math.max(A.body, legLvl(A.legs)), K0); charms(f); })));
       const mesh = typeof A.shield === 'string' && A.shield.startsWith('retiar') ? A.shield : look.gl === 'retiar' ? 4 : 0;
-      if (two) ; else if (mesh && !K.noShield) fr(fH[0], fH[1], D.bx * 0.5 + sin(T / 520) * 0.03, 1, 1, () => spr('net' + mesh, 0, [-34, -12, 34, 92], K0, () => net(matPal(mesh)))); else if (A.shield && !K.noShield) fr(fH[0] + 3, fH[1], ln * 0.5, 1, 1, () => G.drawShield(c, A.shield, T));
+      if (two) ; else if (mesh && !K.noShield) fr(fH[0], fH[1], D.bx * 0.5 + sin(T / 520) * 0.03, 1, 1, () => spr('net' + mesh, 0, [-34, -12, 34, 92], K0, () => net(matPal(mesh)))); else if (A.shield && !K.noShield) fr(fH[0] + 3, fH[1], ln * 0.5, 1, 1, () => { G.drawShield(c, A.shield, T); if (wreck) for (const [x, y, a, l] of [[-9, -10, 0.8, 13], [8, 9, -0.7, 10], [2, -20, 0.1, 7]]) fr(x, y, a, 1, 1, () => { line(`M${-l},0 L${-l * 0.3},-2 L${l * 0.2},2 L${l},0`, '#170d1c', 2.6); line(`M${-l},2 L${l * 0.2},4 L${l},2`, '#fff2d0', 0.9, 0.5); }); });
       const nk0 = Tt(5, -78 - bx), hr = ln * 0.4 + p.hd, hp = [nk0[0] + sin(hr + ln * 0.4) * (25 + K.hy) + 2, nk0[1] - cos(hr) * (25 + K.hy)];
       if (!K.noNeck) fr(nk0[0], nk0[1], -ang(hp, nk0), 1, 1, () => spr('neck', 0, [-24, -24, 24, 12], { ...K0, noRim: 1 }, () => neckPart(K0)));
       if (kit.collar) fr(nk0[0], nk0[1], ln, 1, 1, () => spr('collar', 0, [-42, -42, 38, 28], K0, () => kit.collar(K0, [0, 0])));
       const sd = seedOf(look), shut = !o.mood && sin(T / 900 + sd) > 0.988, md = shut ? 'shut' : o.mood || '';
       fr(hp[0], hp[1], hr, K.hs, K.hs, () => {
         const hb = kit.hair || hairPart; if (hb) { c.save(); c.translate(0, -20); c.transform(1, 0, clamp(D.hx * 0.45 + sin(T / 430) * 0.025, -1, 1), 1 + D.hy * 0.12, 0, 0); c.translate(0, 20); spr('hair', 0, kit.hairBox || [-88, -104, 62, 72], K0, () => hb(f, K0)); c.restore(); }
-        const ph = kit.phases ? Math.floor(T / 75) % kit.phases : 0; spr('head' + md, ph, kit.hbox || (A.head || cr > 0.35 ? [-66, -120, 72, 74] : [-64, -92, 50, 74]), K0, () => { T = ph * 75; SHUT = shut; const m = shut ? null : o.mood; kit.head ? kit.head(f, m, K0) : headHuman(f, m, true, K0.pl); SHUT = false; });
+        const ph = kit.phases ? Math.floor(T / 75) % kit.phases : 0; spr('head' + md, ph, kit.hbox || (A.head || cr > 0.35 ? [-66, -120, 72, 74] : [-64, -92, 50, 74]), K0, () => { T = ph * 75; SHUT = shut; const m = shut ? null : o.mood; kit.head ? kit.head(f, m, K0) : headHuman(f, m, true, K0.pl); SHUT = false; if (wreck && (special || helmOf(f))) dents(HURT.head); });
       });
       if (wt) { fr(nH[0], nH[1], wr, 1, 1, () => G.drawWeapon(c, wt, T)); fr(nH[0], nH[1], wr, 1, 1, () => spr('fist', 0, [-20, -20, 22, 24], K0, () => fistPart(K0))); if (two && p.g2 > 0.85) fr(fH[0], fH[1], wr, 1, 1, () => spr('fist', 0, [-20, -20, 22, 24], K0, () => fistPart(K0), true)); }
       else bone([nH[0] - sin(na + ne) * 3, nH[1] - cos(na + ne) * 3], na + ne, 1, () => spr('open', 0, [-8, -20, 36, 20], K0, () => { const g = gloves(K0); hand(g.pl, 0.2, g.gl, g.cl); }));
@@ -1010,23 +1023,34 @@
     ctx.restore(); FLASH = false; c = c0; lx = l0; ly = l1o; S = null;
   };
   let SHUT = false;
+  // Слетевшая вещь отдельно от бойца: холст 176 на 176, центр вещи в центре
+  G.gearSprite = (f, slot) => {
+    const A = Object.assign({}, f.armor, f.worn), t = A[slot], k = document.createElement('canvas'), z = 2; k.width = k.height = 176 * z; const o = [c, lx, ly, T, S, PX], x = k.getContext('2d'), pl = matPal(t);
+    c = x; lx = 0.8; ly = -0.6; T = 0; PX = z; x.scale(z, z); x.translate(88, 88); x.lineJoin = x.lineCap = 'round'; S = { dyn: REST, K: { pl: skinPal(f.look) } };
+    try {
+      if (slot === 'head') { const h = helmOf(f); x.scale(0.6, 0.6); x.translate(0, 16); if (h) { if (h.back) h.back(h.pl); fill(P('M-30,4 C-20,-20 20,-26 38,-16 L34,22 C20,32 -16,34 -28,22Z'), '#1a0f1e'); h.draw(h.pl, 0); dents(HURT.head); } }
+      else if (slot === 'body') { const b = 0.6, K = { b, tw: 0, bx: 0, N: -(16.5 + 23 * b), X: 15.5 + 19 * b, T: (a, d) => [a, d], ga: 1, gl: 1, cr: 0, A, f, look: f.look, lean: 0, lie: 0, fem: f.look.fem ? 1 : 0 }; K.pl = skinPal(f.look); K.tp = (e) => torsoPath(b, 0, 0, e, K.fem); x.translate(0, 36); fill(K.tp(0), '#1a0f1e'); CUIR[t](pl, K); dents(HURT.torso); }
+      else { x.translate(0, -8); if (UPARM[t]) fr(-14, -8, 0.5, 1, 1, () => UPARM[t](pl, false)); if (FORE[t]) FORE[t](pl, false); }
+    } catch (e) { console.error(e); return null; } finally { [c, lx, ly, T, S, PX] = o; }
+    return k;
+  };
   // Прогрев: проигрываем все движения боя на невидимом холсте и печём недостающие части до того, как они понадобятся.
   // Состав движений повторяет playEv из main.js. Вызов печёт не больше n частей и возвращает true, когда всё готово.
   const MOVES = [
-    [[[130, 'windThrust'], [80, 'thrust'], [120, 'thrust']], 'yell'], [[[210, 'wind'], [90, 'chop'], [140, 'chop']], 'yell'], [[[80, 'hit'], [170, 'hit']], 'hurt'], [null, null, 1], [null, null, -1],
-    [[[380, 'windBig'], [100, 'slam'], [220, 'slam']], 'yell'], [[[180, 'windKick'], [80, 'kick'], [140, 'kick']], 'yell'], [[], null, 0, 'guard'], [[[80, 'hit'], [200, 'hit']], 'hurt', 0, 'guard'],
-    [[[200, 'castUp'], [120, 'cast'], [260, 'cast']]], [[[170, 'jump'], [230, 'jump'], [60, 'wind'], [90, 'chop'], [140, 'chop']], 'yell'], [[[200, 'taunt'], [700, 'taunt']], 'yell'], [[[250, 'rest'], [450, 'rest']]], [[[200, 'drink'], [350, 'drink']]], [[[100, 'stun'], [500, 'stun']], null, 0, 'stun'],
+    ['quick', 'yell'], ['normal', 'yell'], [[[80, 'hit'], [170, 'hit']], 'hurt'], [null, null, 1], [null, null, -1],
+    ['power', 'yell'], ['ult', 'yell'], [[[180, 'windKick'], [80, 'kick'], [140, 'kick']], 'yell'], [[], null, 0, 'guard'], [[[80, 'hit'], [200, 'hit']], 'hurt', 0, 'guard'],
+    [[[200, 'castUp'], [120, 'cast'], [260, 'cast']]], ['jump', 'yell'], [[[200, 'taunt'], [700, 'taunt']], 'yell'], [[[250, 'rest'], [450, 'rest']]], [[[200, 'drink'], [350, 'drink']]], [[[100, 'stun'], [500, 'stun']], null, 0, 'stun'],
     [[[120, 'hit'], [380, 'ko']], 'hurt', 0, 'ko'], [[], 'win', 0, 'win'],
   ];
   G.warmFighter = (ctx, f, o, n = 1) => {
-    const m = ctx.getTransform(), id = JSON.stringify([f.look, f.armor, f.worn, f.weapon, f.stats && f.stats.str, o.dir, o.scale, m.a * (ctx.canvas.qk || 1)]); let w = WARMED.get(id);
+    const m = ctx.getTransform(), id = JSON.stringify([f.look, f.armor, f.worn, f.weapon, f.relics, f.stats && f.stats.str, o.dir, o.scale, o.wreck, m.a * (ctx.canvas.qk || 1)]); let w = WARMED.get(id);
     if (!w) { if (WARMED.size > 24) WARMED.clear(); WARMED.set(id, (w = { i: 0, t: 0, time: 0, rig: null })); }
     const from = total, t0 = performance.now(); WARM = true;
     try {
       while (w.i < MOVES.length && total - from < n && performance.now() - t0 < 3) {
-        const [keys, mood, walk, base] = MOVES[w.i]; if (!w.rig) { w.rig = new G.Rig(); if (keys) w.rig.play(keys, base); w.t = 0; w.walk = 0; w.dt = 0; }
+        const [k0, mood, walk, base] = MOVES[w.i], keys = typeof k0 === 'string' ? (k0 === 'jump' ? [[170, 'jump'], [230, 'jump']] : []).concat(G.strike(f.weapon && f.weapon.type, k0).keys) : k0; if (!w.rig) { w.rig = new G.Rig(); if (keys) w.rig.play(keys, base); w.t = 0; w.walk = 0; w.dt = 0; }
         if (w.dt >= 0) { w.rig.update(w.dt, w.time); w.t += w.dt; w.time += w.dt; if (walk) w.walk += 0.21 * walk; }
-        const had = total; G.drawFighter(ctx, f, w.rig.p, { x: 0, y: 0, dir: o.dir, scale: o.scale, time: w.time, breath: 0, mood, walk: walk ? w.walk || 0.01 : 0, bake: n - (total - from) });
+        const had = total; G.drawFighter(ctx, f, w.rig.p, { x: 0, y: 0, dir: o.dir, scale: o.scale, time: w.time, breath: 0, mood, wreck: o.wreck, walk: walk ? w.walk || 0.01 : 0, bake: n - (total - from) });
         w.dt = total > had ? 0 : 16; // пока часть печётся, движение стоит на месте
         if (total === had && w.t > (walk ? 520 : (keys || []).reduce((a, k) => a + k[0], 0) + 420)) { w.i++; w.rig = null; }
       }
